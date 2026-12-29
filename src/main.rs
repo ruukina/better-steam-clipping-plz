@@ -51,9 +51,12 @@ fn main() -> eframe::Result {
         .with_decorations(false)
         .with_fullscreen(big_picture)
         .with_min_inner_size([1150.0, 618.0 + title_bar::HEIGHT]);
-    // Windows에서는 크기를 함께 정하면 전체 화면이 그 크기로 줄어든다.
     if !big_picture {
         viewport = viewport.with_inner_size([1840.0, 930.0 + title_bar::HEIGHT]);
+    } else if cfg!(not(windows)) {
+        // 크기를 정하지 않으면 작은 창으로 열린 뒤에 커진다. eframe이 모니터의 크기로 줄여 준다.
+        // Windows에서는 처음부터 전체 화면이고, 크기를 정하면 오히려 그 크기로 줄어든다.
+        viewport = viewport.with_inner_size([16000.0, 16000.0]);
     }
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Glow,
