@@ -44,16 +44,20 @@ fn main() -> eframe::Result {
         .map(|folder| std::path::absolute(&folder).unwrap_or(folder.into()));
     // Steam이 Big Picture 화면에서 앱을 실행할 때 넣는 값이다.
     let big_picture = std::env::var_os("SteamGamepadUI").is_some_and(|value| value == "1");
+    let mut viewport = egui::ViewportBuilder::default()
+        // Wayland에서는 이 이름과 같은 `.desktop` 파일의 아이콘이 쓰인다.
+        .with_app_id(env!("CARGO_PKG_NAME"))
+        .with_icon(eframe::icon_data::from_png_bytes(ICON).expect("app icon"))
+        .with_decorations(false)
+        .with_fullscreen(big_picture)
+        .with_min_inner_size([1150.0, 618.0 + title_bar::HEIGHT]);
+    // Windows에서는 크기를 함께 정하면 전체 화면이 그 크기로 줄어든다.
+    if !big_picture {
+        viewport = viewport.with_inner_size([1840.0, 930.0 + title_bar::HEIGHT]);
+    }
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Glow,
-        viewport: egui::ViewportBuilder::default()
-            // Wayland에서는 이 이름과 같은 `.desktop` 파일의 아이콘이 쓰인다.
-            .with_app_id(env!("CARGO_PKG_NAME"))
-            .with_icon(eframe::icon_data::from_png_bytes(ICON).expect("app icon"))
-            .with_decorations(false)
-            .with_fullscreen(big_picture)
-            .with_inner_size([1840.0, 930.0 + title_bar::HEIGHT])
-            .with_min_inner_size([1150.0, 618.0 + title_bar::HEIGHT]),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
