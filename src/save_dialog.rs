@@ -472,6 +472,7 @@ impl SaveDialog {
     pub fn show(
         &mut self,
         ctx: &egui::Context,
+        window: &eframe::Frame,
         clips: &[ClipRow],
         default_folder: Option<PathBuf>,
     ) {
@@ -499,7 +500,7 @@ impl SaveDialog {
                 ui.add_space(8.0);
                 ui.add_enabled_ui(self.saving.is_none(), |ui| {
                     self.name_row(ui);
-                    self.folder_row(ui, folder.as_deref());
+                    self.folder_row(ui, window, folder.as_deref());
                     ui.add_space(10.0);
                     self.settings_table(ui);
                 });
@@ -580,7 +581,7 @@ impl SaveDialog {
         ui.label(ending);
     }
 
-    fn folder_row(&mut self, ui: &mut egui::Ui, folder: Option<&Path>) {
+    fn folder_row(&mut self, ui: &mut egui::Ui, window: &eframe::Frame, folder: Option<&Path>) {
         ui.horizontal(|ui| {
             cell(ui, LABEL_WIDTH, |ui| {
                 ui.label("Folder");
@@ -600,7 +601,7 @@ impl SaveDialog {
                 .add_enabled(self.folder_dialog.is_none(), change)
                 .clicked()
             {
-                self.folder_dialog = Some(pick_folder(ui.ctx().clone(), folder));
+                self.folder_dialog = Some(pick_folder(ui.ctx().clone(), window, folder));
             }
         });
     }
@@ -968,8 +969,16 @@ fn choice<T: Copy + PartialEq>(
 }
 
 /// 폴더 선택 창을 `start`에서 연다.
-fn pick_folder(ctx: egui::Context, start: Option<&Path>) -> Receiver<Option<PathBuf>> {
+fn pick_folder(
+    ctx: egui::Context,
+    window: &eframe::Frame,
+    start: Option<&Path>,
+) -> Receiver<Option<PathBuf>> {
     let mut dialog = rfd::FileDialog::new();
+    if cfg!(windows) {
+        // 정하지 않으면 앱과 떨어진 화면 구석에 열리고, 앱 뒤로 숨을 수 있다.
+        dialog = dialog.set_parent(window);
+    }
     if let Some(start) = start.filter(|start| start.is_dir()) {
         dialog = dialog.set_directory(start);
     }

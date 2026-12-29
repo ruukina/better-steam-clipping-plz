@@ -118,7 +118,7 @@ impl eframe::App for App {
         title_bar::start_resize(ctx, input);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         if !self.late_events.is_empty() {
             ui.ctx().request_repaint();
         }
@@ -166,7 +166,7 @@ impl eframe::App for App {
             });
         egui::Panel::bottom("controls").show(ui, |ui| self.controls(ui));
 
-        self.show_save_dialog(ui.ctx());
+        self.show_save_dialog(ui.ctx(), frame);
 
         let video = ui.available_rect_before_wrap();
         self.fit_window(ui.ctx(), video.size());
@@ -361,12 +361,12 @@ impl App {
         }
     }
 
-    fn show_save_dialog(&mut self, ctx: &egui::Context) {
+    fn show_save_dialog(&mut self, ctx: &egui::Context, window: &eframe::Frame) {
         if !self.save_dialog.is_open() {
             return;
         }
         let folder = self.library.export_dir();
-        self.save_dialog.show(ctx, &self.save_clips, folder);
+        self.save_dialog.show(ctx, window, &self.save_clips, folder);
     }
 
     /// 영상 목록 아래에 클립을 보여준다. 클립이 없으면 자리를 차지하지 않는다.
