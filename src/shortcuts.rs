@@ -72,14 +72,41 @@ pub fn register(file: Option<&[u8]>, app: &App) -> Option<Change> {
     Some(Change::Added(id, bytes))
 }
 
+/// 이름이나 경로가 이 앱과 같은 항목을 뺀 내용과, 뺀 앱 번호들. 읽을 수 없는 파일이면 `None`.
+pub fn remove(file: Option<&[u8]>, name: &str, exe: &str) -> Option<(Vec<u32>, Vec<u8>)> {
+    let file = file.unwrap_or(EMPTY);
+    let shortcuts = read(file)?;
+    let (ours, others): (Vec<&Item>, Vec<&Item>) = (shortcuts.items.iter()).partition(|item| {
+        item.text(file, "AppName") == name || same_path(&item.text(file, "Exe"), exe)
+    });
+    let ids = (ours.iter())
+        .map(|item| item.int(file, "appid").unwrap_or_default())
+        .collect();
+
+    // 항목의 이름은 0부터 이어지는 번호라서, 빈 번호가 없도록 다시 매긴다.
+    let mut bytes = file[..shortcuts.start].to_vec();
+    for (index, item) in others.iter().enumerate() {
+        bytes.push(BLOCK);
+        bytes.extend(index.to_string().as_bytes());
+        bytes.push(0);
+        bytes.extend(&file[item.body.clone()]);
+    }
+    bytes.extend(&file[shortcuts.end..]);
+    Some((ids, bytes))
+}
+
 struct Shortcuts {
     items: Vec<Item>,
+    /// 첫 항목의 위치.
+    start: usize,
     /// 목록을 닫는 바이트의 위치.
     end: usize,
 }
 
 struct Item {
     key: String,
+    /// 이름 다음부터 항목을 닫는 바이트까지.
+    body: Range<usize>,
     fields: Vec<Field>,
 }
 
@@ -127,11 +154,13 @@ fn read(file: &[u8]) -> Option<Shortcuts> {
             Some(Item {
                 fields: read_block(file, item.value.start)?.0,
                 key: item.key,
+                body: item.value,
             })
         })
         .collect::<Option<_>>()?;
     Some(Shortcuts {
         items,
+        start: list.value.start,
         end: list.value.end - 1,
     })
 }
@@ -307,6 +336,49 @@ mod tests {
     }
 
     #[test]
+    fn removes_only_this_app() {
+        // 이름의 번호가 0부터 시작하면 다른 게임은 한 바이트도 바뀌지 않는다.
+        let mut others = other_game();
+        others[12] = b'0';
+        let (id, both) = added(register(Some(&others), &APP));
+        for (name, exe) in [(APP.name, "/elsewhere/app"), ("Renamed", APP.exe)] {
+            let (ids, after) = remove(Some(&both), name, exe).unwrap();
+            assert_eq!(ids, [id]);
+            assert_eq!(after, others);
+        }
+        assert_eq!(
+            remove(Some(&others), APP.name, APP.exe),
+            Some((vec![], others))
+        );
+        let (_, alone) = added(register(None, &APP));
+        assert_eq!(
+            remove(Some(&alone), APP.name, APP.exe).unwrap().1,
+            EMPTY.to_vec()
+        );
+        assert_eq!(
+            remove(None, APP.name, APP.exe),
+            Some((vec![], EMPTY.to_vec()))
+        );
+    }
+
+    #[test]
+    fn renumbers_the_games_after_a_removed_one() {
+        let (_, first) = added(register(None, &APP));
+        let second = App {
+            name: "Second",
+            exe: "/second",
+            ..APP
+        };
+        let (id, both) = added(register(Some(&first), &second));
+        let (_, after) = remove(Some(&both), APP.name, APP.exe).unwrap();
+        let left = read(&after).unwrap();
+        assert_eq!(left.items.len(), 1);
+        assert_eq!(left.items[0].key, "0");
+        assert_eq!(left.items[0].int(&after, "appid"), Some(id));
+        assert_eq!(left.items[0].text(&after, "Exe"), "\"/second\"");
+    }
+
+    #[test]
     fn does_not_reuse_an_app_id() {
         let (id, bytes) = added(register(None, &APP));
         // 같은 번호를 이미 다른 게임이 쓰고 있는 경우.
@@ -323,6 +395,7 @@ mod tests {
         let file = other_game();
         for size in 0..file.len() {
             assert_eq!(register(Some(&file[..size]), &APP), None, "{size}");
+            assert_eq!(remove(Some(&file[..size]), APP.name, APP.exe), None);
         }
         assert_eq!(register(Some(b"\"shortcuts\" { }"), &APP), None);
         assert_eq!(register(Some(&[&file[..], b"\0"].concat()), &APP), None);

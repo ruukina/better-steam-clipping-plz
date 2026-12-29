@@ -1,6 +1,6 @@
-// 켜져 있는 Steam의 화면 안에서 실행된다. 이 앱을 라이브러리에 추가하고,
-// "added", "moved", "present" 가운데 하나를 돌려준다.
-(async ({ name, exe, startDir, icon, artwork, windows }) => {
+// 켜져 있는 Steam의 화면 안에서 실행된다. action이 "add"면 이 앱을 라이브러리에 넣고
+// "added", "moved", "present" 가운데 하나를, "remove"면 빼고 뺀 앱 번호들을 돌려준다.
+(async ({ action, name, exe, startDir, icon, artwork, windows }) => {
   const apps = SteamClient.Apps;
   const pause = (ms) => new Promise((done) => setTimeout(done, ms));
   const details = (id) =>
@@ -34,10 +34,24 @@
     throw new Error("the change was not accepted");
   };
 
+  const list = () => appStore.allApps.filter((app) => app.app_type === 1 << 30);
   const shortcuts = [];
-  for (const app of appStore.allApps.filter((app) => app.app_type === 1 << 30)) {
+  for (const app of list()) {
     shortcuts.push({ id: app.appid, ...(await details(app.appid)) });
   }
+
+  if (action === "remove") {
+    const ids = shortcuts
+      .filter((shortcut) => shortcut.name === name || path(shortcut.exe) === path(exe))
+      .map((shortcut) => shortcut.id);
+    ids.forEach((id) => apps.RemoveShortcut(id));
+    for (let i = 0; list().some((app) => ids.includes(app.appid)); i++) {
+      if (i === 25) throw new Error("the app was not removed");
+      await pause(200);
+    }
+    return ids;
+  }
+
   if (shortcuts.some((shortcut) => path(shortcut.exe) === path(exe))) return "present";
   const moved = shortcuts.find((shortcut) => shortcut.name === name);
   if (moved) {

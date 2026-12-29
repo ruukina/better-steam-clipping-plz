@@ -2,8 +2,10 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod add_to_steam;
 mod app;
+#[cfg(not(windows))]
+mod app_menu;
+mod cli;
 mod confirm;
 mod editor;
 mod export;
@@ -16,6 +18,7 @@ mod recording;
 mod save_dialog;
 mod shortcuts;
 mod steam;
+mod steam_library;
 mod steam_markers;
 mod timeline;
 mod title_bar;
@@ -28,11 +31,11 @@ const NAME: &str = "Better Steam Clipping Plz";
 const ICON: &[u8] = include_bytes!("../assets/icon/256.png");
 
 fn main() -> eframe::Result {
-    if std::env::args_os()
+    if let Some(command) = std::env::args_os()
         .nth(1)
-        .is_some_and(|arg| arg == add_to_steam::ARGUMENT)
+        .and_then(|arg| cli::command(&arg))
     {
-        std::process::exit(add_to_steam::run());
+        std::process::exit(cli::run(command));
     }
     // 재생목록은 다른 폴더에 만들어지므로 영상의 위치를 절대 경로로 바꿔 둔다.
     let folder = std::env::args_os()

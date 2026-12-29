@@ -1,4 +1,4 @@
-//! 이 앱을 Steam 라이브러리에 비 Steam 게임으로 등록한다. 창 없이 터미널에서 쓴다.
+//! 이 앱을 Steam 라이브러리에 비 Steam 게임으로 넣고 뺀다.
 //!
 //! 켜져 있는 Steam은 설정을 메모리에 두고 파일을 덮어쓰므로 디버그 포트로 직접
 //! 요청하고, 꺼져 있으면 파일을 고친다.
@@ -14,16 +14,13 @@ use tungstenite::Message;
 use crate::shortcuts::{self, Change};
 use crate::steam;
 
-/// 이 인자로 실행하면 창을 열지 않고 등록만 한다.
-pub const ARGUMENT: &str = "--add-to-steam";
-
 /// Steam의 디버그 포트.
 const PORT: u16 = 8080;
 /// Steam 폴더에 이 파일이 있는 채로 Steam을 켜면 디버그 포트가 열린다. Decky Loader도 쓴다.
 const PORT_FILE: &str = ".cef-enable-remote-debugging";
 /// `SteamClient`를 쓸 수 있는 페이지.
 const PAGE: &str = "SharedJSContext";
-const SCRIPT: &str = include_str!("add_to_steam.js");
+const SCRIPT: &str = include_str!("steam_library.js");
 
 /// 그림과, 켜져 있는 Steam에 넘기는 종류 번호, `grid` 폴더의 파일 이름에 붙는 말.
 const ARTWORK: [(&[u8], u8, &str); 4] = [
@@ -34,44 +31,27 @@ const ARTWORK: [(&[u8], u8, &str); 4] = [
 ];
 const ICON: &[u8] = include_bytes!("../assets/steam/icon.png");
 
-/// 등록하고 결과를 출력한다. 돌려주는 값은 프로그램의 종료 코드다.
-pub fn run() -> i32 {
-    #[cfg(windows)]
-    open_console();
-
-    let result = add();
-    if let Err(text) = &result {
-        eprintln!("{text}");
-    }
-
-    #[cfg(windows)]
-    {
-        println!("\nPress Enter to close.");
-        let _ = std::io::stdin().read_line(&mut String::new());
-    }
-    i32::from(result.is_err())
+pub fn add() -> Result<(), String> {
+    change(add_to_file, add_to_running)
 }
 
-/// 창 프로그램으로 빌드하면 콘솔이 없으므로 새로 연다.
-#[cfg(windows)]
-fn open_console() {
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn AllocConsole() -> i32;
-    }
-    // 이미 콘솔이 있으면 실패하고, 있던 콘솔이 그대로 쓰인다.
-    unsafe { AllocConsole() };
+pub fn remove() -> Result<(), String> {
+    change(remove_from_file, remove_from_running)
 }
 
-fn add() -> Result<(), String> {
+/// Steam이 꺼져 있으면 `file`로, 켜져 있으면 `running`으로 고친다.
+fn change(
+    file: fn(&Path, &ThisApp) -> Result<(), String>,
+    running: fn(&str, &ThisApp) -> Result<(), String>,
+) -> Result<(), String> {
     let app = ThisApp::find()?;
     if !steam::running() {
         let account = (steam::accounts().into_iter().next())
             .ok_or("No Steam account was found on this PC.")?;
-        return add_to_file(&account.steam, account.id, &app);
+        return file(&config_dir(&account.steam, account.id), &app);
     }
     match find_page() {
-        Port::Open(address) => add_to_running(&address, &app),
+        Port::Open(address) => running(&address, &app),
         Port::Closed => offer_debug_mode(),
         Port::Unknown => Err(format!(
             "Port {PORT} is open, but Steam does not answer there.\n\
@@ -106,23 +86,20 @@ fn report(what: &str) {
     match what {
         "added" => println!("Added '{name}' to the Steam library."),
         "moved" => println!("'{name}' was already in the Steam library. Updated its path."),
+        "removed" => println!("Removed '{name}' from the Steam library."),
+        "absent" => println!("'{name}' is not in the Steam library."),
         _ => println!("'{name}' is already in the Steam library."),
     }
 }
 
 // 꺼져 있는 Steam
 
-fn add_to_file(root: &Path, account: u64, app: &ThisApp) -> Result<(), String> {
-    let config = config_dir(root, account);
+fn add_to_file(config: &Path, app: &ThisApp) -> Result<(), String> {
     let path = config.join("shortcuts.vdf");
     let failed = |error| format!("Cannot write to {}: {error}", config.display());
 
-    let old = match std::fs::read(&path) {
-        Ok(bytes) => Some(bytes),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(format!("Cannot read {}: {error}", path.display())),
-    };
-    let icon = icon_path(&config);
+    let old = read(&path)?;
+    let icon = icon_path(config);
     let change = shortcuts::register(
         old.as_deref(),
         &shortcuts::App {
@@ -132,7 +109,7 @@ fn add_to_file(root: &Path, account: u64, app: &ThisApp) -> Result<(), String> {
             icon: icon.to_str().ok_or("Steam cannot use its own path.")?,
         },
     )
-    .ok_or_else(|| format!("Cannot understand {}. Nothing was changed.", path.display()))?;
+    .ok_or_else(|| cannot_understand(&path))?;
 
     let (what, bytes) = match change {
         Change::Present => {
@@ -149,12 +126,35 @@ fn add_to_file(root: &Path, account: u64, app: &ThisApp) -> Result<(), String> {
             ("added", bytes)
         }
     };
-    if steam::running() {
-        return Err("Steam has just started. Exit Steam and run this again.".to_owned());
-    }
-    replace(&path, &bytes).map_err(failed)?;
+    replace(&path, &bytes)?;
     report(what);
     Ok(())
+}
+
+fn remove_from_file(config: &Path, app: &ThisApp) -> Result<(), String> {
+    let path = config.join("shortcuts.vdf");
+    let old = read(&path)?;
+    let (ids, bytes) = shortcuts::remove(old.as_deref(), crate::NAME, &app.exe)
+        .ok_or_else(|| cannot_understand(&path))?;
+    if ids.is_empty() {
+        report("absent");
+        return Ok(());
+    }
+    replace(&path, &bytes)?;
+    report("removed");
+    delete_images(config, &ids)
+}
+
+fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("Cannot read {}: {error}", path.display())),
+    }
+}
+
+fn cannot_understand(path: &Path) -> String {
+    format!("Cannot understand {}. Nothing was changed.", path.display())
 }
 
 fn config_dir(root: &Path, account: u64) -> PathBuf {
@@ -175,8 +175,40 @@ fn write_icon(path: &Path) -> std::io::Result<()> {
     std::fs::write(path, ICON)
 }
 
+/// 라이브러리에서 뺀 앱들의 그림과 아이콘을 지운다.
+///
+/// 사용자가 Steam에서 바꾼 그림은 확장자가 다를 수 있다.
+fn delete_images(config: &Path, ids: &[u32]) -> Result<(), String> {
+    let icon = icon_path(config);
+    let names: Vec<String> = (ids.iter())
+        .flat_map(|id| ARTWORK.map(|(_, _, suffix)| format!("{id}{suffix}")))
+        .collect();
+    let images = (std::fs::read_dir(icon.parent().unwrap_or(config)).into_iter())
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            *path == icon
+                || (path.file_stem().and_then(|stem| stem.to_str()))
+                    .is_some_and(|stem| names.iter().any(|name| name == stem))
+        });
+    for path in images {
+        std::fs::remove_file(&path)
+            .map_err(|error| format!("Cannot delete {}: {error}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// Steam이 그 사이에 켜지지 않았으면 `shortcuts.vdf`를 바꾼다.
+fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if steam::running() {
+        return Err("Steam has just started. Exit Steam and run this again.".to_owned());
+    }
+    swap(path, bytes).map_err(|error| format!("Cannot write to {}: {error}", path.display()))
+}
+
 /// 원래 파일을 백업하고, 다 쓴 새 파일로 한 번에 바꾼다.
-fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+fn swap(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let beside =
         |end: &str| path.with_file_name(format!("shortcuts.vdf.{}.{end}", env!("CARGO_PKG_NAME")));
     let new = beside("tmp");
@@ -281,7 +313,7 @@ fn offer_debug_mode() -> Result<(), String> {
     Ok(())
 }
 
-/// 등록을 마친 뒤 디버그 모드를 끌지 묻는다. 다른 프로그램도 쓸 수 있다는 것을 함께 알린다.
+/// 일을 마친 뒤 디버그 모드를 끌지 묻는다. 다른 프로그램도 쓸 수 있다는 것을 함께 알린다.
 fn offer_debug_mode_off(steam: &Path) -> Result<(), String> {
     let file = steam.join(PORT_FILE);
     if !file.exists() {
@@ -312,12 +344,8 @@ fn ask(question: &str) -> bool {
 }
 
 fn add_to_running(address: &str, app: &ThisApp) -> Result<(), String> {
-    let account = signed_in(address)?;
-    let steam = (steam::accounts().into_iter())
-        .find(|found| found.id == account)
-        .ok_or("Cannot find the folder of the account signed in to Steam.")?
-        .steam;
-    let icon = icon_path(&config_dir(&steam, account));
+    let (steam, config) = signed_in_dirs(address)?;
+    let icon = icon_path(&config);
     write_icon(&icon).map_err(|error| format!("Cannot write {}: {error}", icon.display()))?;
 
     let artwork: Vec<Value> = ARTWORK
@@ -325,6 +353,7 @@ fn add_to_running(address: &str, app: &ThisApp) -> Result<(), String> {
         .map(|(png, kind, _)| json!({ "kind": kind, "png": data_encoding::BASE64.encode(png) }))
         .collect();
     let input = json!({
+        "action": "add",
         "name": crate::NAME,
         "exe": app.exe,
         "startDir": app.dir,
@@ -332,9 +361,43 @@ fn add_to_running(address: &str, app: &ThisApp) -> Result<(), String> {
         "artwork": artwork,
         "windows": cfg!(windows),
     });
-    let what = evaluate(address, &format!("{}({input})", SCRIPT.trim_end()))?;
+    let what = run_script(address, &input)?;
     report(what.as_str().unwrap_or_default());
     offer_debug_mode_off(&steam)
+}
+
+fn remove_from_running(address: &str, app: &ThisApp) -> Result<(), String> {
+    let (steam, config) = signed_in_dirs(address)?;
+    let input = json!({
+        "action": "remove",
+        "name": crate::NAME,
+        "exe": app.exe,
+        "windows": cfg!(windows),
+    });
+    let ids: Vec<u32> = serde_json::from_value(run_script(address, &input)?)
+        .map_err(|error| format!("Cannot understand the answer from Steam: {error}"))?;
+    if ids.is_empty() {
+        report("absent");
+    } else {
+        report("removed");
+        delete_images(&config, &ids)?;
+    }
+    offer_debug_mode_off(&steam)
+}
+
+/// Steam 폴더와, 로그인한 계정의 `config` 폴더.
+fn signed_in_dirs(address: &str) -> Result<(PathBuf, PathBuf), String> {
+    let account = signed_in(address)?;
+    let steam = (steam::accounts().into_iter())
+        .find(|found| found.id == account)
+        .ok_or("Cannot find the folder of the account signed in to Steam.")?
+        .steam;
+    let config = config_dir(&steam, account);
+    Ok((steam, config))
+}
+
+fn run_script(address: &str, input: &Value) -> Result<Value, String> {
+    evaluate(address, &format!("{}({input})", SCRIPT.trim_end()))
 }
 
 /// 로그인한 계정의 번호. 포트는 로그인보다 몇 초 먼저 열린다.
@@ -400,8 +463,8 @@ mod tests {
     #[test]
     fn replaces_the_file_and_keeps_a_backup() {
         let path = test_dir("shortcuts").join("shortcuts.vdf");
-        replace(&path, b"first").unwrap();
-        replace(&path, b"second").unwrap();
+        swap(&path, b"first").unwrap();
+        swap(&path, b"second").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"second");
         let mut names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
             .unwrap()
@@ -415,5 +478,24 @@ mod tests {
                 "shortcuts.vdf.better-steam-clipping-plz.bak"
             ]
         );
+    }
+
+    #[test]
+    fn deletes_only_its_own_images() {
+        let config = test_dir("images");
+        let icon = icon_path(&config);
+        write_icon(&icon).unwrap();
+        let put = |name: &str| std::fs::write(icon.with_file_name(name), "").unwrap();
+        let ours = ["12.png", "12p.jpg", "12_hero.png", "12_logo.png"];
+        let others = ["112.png", "123p.png", "13_hero.png"];
+        ours.iter().chain(&others).for_each(|name| put(name));
+        delete_images(&config, &[12]).unwrap();
+        let mut left: Vec<_> = std::fs::read_dir(icon.parent().unwrap())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, others);
+        delete_images(&config.join("none"), &[12]).unwrap();
     }
 }

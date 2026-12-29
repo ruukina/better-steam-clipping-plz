@@ -182,7 +182,7 @@ struct Track {
     default_flags: u32,
 }
 
-/// 프레임의 속성 가운데, 혼자서는 해독할 수 없는 프레임이라는 표시.
+/// 프레임의 속성 가운데, 혼자서는 디코딩할 수 없는 프레임이라는 표시.
 const NOT_KEYFRAME: u32 = 0x10000;
 
 impl Track {
