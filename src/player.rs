@@ -228,8 +228,9 @@ impl Player {
             // 영상과 소리의 시작 시각이 다를 때 위치가 밀리지 않도록 기록된 시각을 그대로 쓴다.
             init.set_option("rebase-start-time", false)?;
             init.set_option("video-timing-offset", "0")?;
-            init.set_option("load-scripts", false)?;
-            init.set_option("ytdl", false)?;
+            // 스크립트 기능 없이 빌드한 libmpv에는 이 옵션들이 없다.
+            let _ = init.set_option("load-scripts", false);
+            let _ = init.set_option("ytdl", false);
             Ok(())
         })
         .map_err(|e| format!("mpv init: {e}"))?;
