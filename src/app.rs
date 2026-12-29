@@ -108,14 +108,20 @@ pub struct App {
     layout_passes: Option<u32>,
     /// Steam의 Big Picture에서 실행했는지.
     big_picture: bool,
+    /// 다음에 그릴 때 처리할 입력.
+    late_events: Vec<egui::Event>,
 }
 
 impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        split_quick_clicks(&mut input.events, &mut self.late_events);
         title_bar::start_resize(ctx, input);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if !self.late_events.is_empty() {
+            ui.ctx().request_repaint();
+        }
         self.player.poll();
         if let Some(timeline) = self.player.timeline()
             && let Some(editor) = self.editor()
@@ -223,6 +229,7 @@ impl App {
             save_clips: Vec::new(),
             layout_passes: (!big_picture).then_some(0),
             big_picture,
+            late_events: Vec::new(),
         })
     }
 
@@ -957,6 +964,28 @@ fn arrow_step(forward: bool, modifiers: egui::Modifiers) -> Step {
     }
 }
 
+/// 한 번 그리는 사이에 마우스를 눌렀다 떼었으면, 뗀 것부터 `late`에 두었다가 다음에 그릴 때 처리한다.
+///
+/// 탐색 막대와 이동 버튼은 누르고 있는 동안 움직이므로, 함께 처리하면 누른 것을 놓친다.
+fn split_quick_clicks(events: &mut Vec<egui::Event>, late: &mut Vec<egui::Event>) {
+    events.splice(0..0, late.drain(..));
+    let mut down = Vec::new();
+    let release = events.iter().position(|event| match event {
+        egui::Event::PointerButton {
+            button, pressed, ..
+        } => {
+            if *pressed {
+                down.push(*button);
+            }
+            !pressed && down.contains(button)
+        }
+        _ => false,
+    });
+    if let Some(release) = release {
+        *late = events.split_off(release);
+    }
+}
+
 /// 창의 높이가 `height`픽셀일 때 Big Picture에서 쓰는 배율.
 fn big_picture_scale(height: f32) -> f32 {
     (height / BIG_PICTURE_HEIGHT).max(1.0)
@@ -974,14 +1003,42 @@ fn window_size(panels: egui::Vec2, monitor: Option<egui::Vec2>) -> egui::Vec2 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Step, arrow_step, big_picture_scale, is_shortcut, window_size};
-    use eframe::egui::{Event, Key, Modifiers, vec2};
+    use super::{
+        Step, arrow_step, big_picture_scale, is_shortcut, split_quick_clicks, window_size,
+    };
+    use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
     use std::time::Duration;
 
     #[test]
     fn big_picture_never_shrinks_the_text() {
         assert_eq!(big_picture_scale(1700.0), 2.0);
         assert_eq!(big_picture_scale(800.0), 1.0);
+    }
+
+    #[test]
+    fn quick_clicks_are_pressed_for_one_frame() {
+        let click = |pressed| Event::PointerButton {
+            pos: Pos2::ZERO,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let (press, release) = (|| click(true), || click(false));
+        let mut late = Vec::new();
+        let mut frame = |mut events: Vec<Event>| {
+            split_quick_clicks(&mut events, &mut late);
+            events
+        };
+
+        // 빠르게 두 번 눌러도 순서와 횟수가 그대로다.
+        let double_click = vec![press(), release(), press(), release()];
+        assert_eq!(frame(double_click), [press()]);
+        assert_eq!(frame(vec![Event::PointerGone]), [release(), press()]);
+        assert_eq!(frame(vec![]), [release(), Event::PointerGone]);
+        assert_eq!(frame(vec![]), []);
+
+        assert_eq!(frame(vec![press()]), [press()]);
+        assert_eq!(frame(vec![release()]), [release()]);
     }
 
     #[test]
