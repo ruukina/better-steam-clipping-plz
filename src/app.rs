@@ -142,7 +142,7 @@ impl eframe::App for App {
         self.zoom_for_big_picture(ui.ctx());
         // Clicking outside closes a drop-down before the click is handled, so check this first.
         let choosing = egui::Popup::is_any_open(ui.ctx());
-        title_bar::show(ui);
+        self.title_bar(ui);
 
         let max_width = ui.available_width() - self.controls_width.max(MIN_CONTROLS_WIDTH);
         // The row of buttons at the bottom sets the bottom margin.
@@ -278,6 +278,27 @@ impl App {
 
     fn editor(&mut self) -> Option<&mut Editor> {
         self.editors.get_mut(self.current.as_ref()?)
+    }
+
+    /// The title bar, with the account at the left.
+    fn title_bar(&mut self, ui: &mut egui::Ui) {
+        let has_accounts = self.library.has_accounts();
+        let enabled = !self.save_dialog.is_open();
+        let mut accounts = |ui: &mut egui::Ui| {
+            ui.add_enabled_ui(enabled, |ui| self.library.show_accounts(ui));
+        };
+        let moving = title_bar::show(ui, has_accounts.then_some(&mut accounts));
+        if moving {
+            // On Linux, the system does not tell the app that the mouse was released while it moves
+            // the window.
+            self.late_events.push(egui::Event::PointerButton {
+                pos: ui.input(|input| input.pointer.interact_pos().unwrap_or_default()),
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            ui.ctx().request_repaint();
+        }
     }
 
     /// Makes the playhead follow playback while it has the focus.

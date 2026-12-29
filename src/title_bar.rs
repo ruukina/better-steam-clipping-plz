@@ -2,33 +2,17 @@
 
 use eframe::egui::{self, ResizeDirection, ViewportCommand};
 
-/// Height of the title bar in a normal window.
-pub const HEIGHT: f32 = WINDOW.height;
-
-struct Size {
-    height: f32,
-    button_width: f32,
-    text: f32,
-    icon: f32,
-}
-
-const WINDOW: Size = Size {
-    height: 28.0,
-    button_width: 40.0,
-    text: 13.0,
-    icon: 10.0,
-};
-/// Full screen is zoomed a lot, and needs no room for moving or resizing the window.
-const FULLSCREEN: Size = Size {
-    height: 14.0,
-    button_width: 28.0,
-    text: 10.0,
-    icon: 7.0,
-};
+/// Height of the title bar.
+pub const HEIGHT: f32 = 28.0;
+const BUTTON_WIDTH: f32 = 40.0;
+const TEXT_SIZE: f32 = 13.0;
+const ICON_SIZE: f32 = 10.0;
 
 /// Lighter than the list below and different from the black of the video, so that the edge of the
 /// bar is visible.
 const FILL: egui::Color32 = egui::Color32::from_gray(45);
+/// The most width that the content at the left end can take.
+const LEFT_WIDTH: f32 = 260.0;
 /// Width of the window edge that can be dragged to resize.
 const EDGE: f32 = 5.0;
 /// Width of the corners, which resize in two directions.
@@ -44,23 +28,28 @@ enum Button {
     Close,
 }
 
+/// Draws the content at the left end of the bar.
+pub type Left<'a> = &'a mut dyn FnMut(&mut egui::Ui);
+
 /// Draws the title bar at the top. It is on the topmost layer, to stay usable while the save dialog
 /// is open.
-pub fn show(ui: &mut egui::Ui) {
+///
+/// Returns `true` if the system started moving the window.
+pub fn show(ui: &mut egui::Ui, left: Option<Left>) -> bool {
     let state = ui.input(|input| input.viewport().clone());
     let maximized = state.maximized == Some(true);
     let fullscreen = state.fullscreen == Some(true);
-    let size = if fullscreen { FULLSCREEN } else { WINDOW };
+    let mut moving = false;
 
     egui::Panel::top("title bar")
-        .exact_size(size.height)
+        .exact_size(HEIGHT)
         .frame(egui::Frame::NONE)
         .show_separator_line(false)
         .show(ui, |_| {});
 
     let ctx = ui.ctx();
     let window = ctx.viewport_rect();
-    let bar = egui::Rect::from_min_size(window.min, egui::vec2(window.width(), size.height));
+    let bar = egui::Rect::from_min_size(window.min, egui::vec2(window.width(), HEIGHT));
 
     egui::Area::new(egui::Id::unique("title bar"))
         .order(egui::Order::Tooltip)
@@ -80,9 +69,21 @@ pub fn show(ui: &mut egui::Ui) {
                 bar.center(),
                 egui::Align2::CENTER_CENTER,
                 crate::NAME,
-                egui::FontId::proportional(size.text),
+                egui::FontId::proportional(TEXT_SIZE),
                 color,
             );
+
+            if let Some(left) = left {
+                // Room that does not reach the title.
+                let room = (bar.width() / 2.0 - 120.0).clamp(0.0, LEFT_WIDTH);
+                let area = egui::Rect::from_min_size(bar.min, egui::vec2(room, bar.height()));
+                let layout = egui::Layout::left_to_right(egui::Align::Center);
+                let builder = egui::UiBuilder::new().max_rect(area).layout(layout);
+                let mut ui = ui.new_child(builder);
+                ui.visuals_mut().override_text_color = Some(color);
+                ui.visuals_mut().widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
+                left(&mut ui);
+            }
 
             let buttons: &[Button] = if fullscreen {
                 &[Button::Close]
@@ -92,12 +93,12 @@ pub fn show(ui: &mut egui::Ui) {
                 &[Button::Close, Button::Maximize, Button::Minimize]
             };
             for (index, button) in buttons.iter().enumerate() {
-                let right = bar.right() - size.button_width * index as f32;
+                let right = bar.right() - BUTTON_WIDTH * index as f32;
                 let rect = egui::Rect::from_min_max(
-                    egui::pos2(right - size.button_width, bar.top()),
+                    egui::pos2(right - BUTTON_WIDTH, bar.top()),
                     egui::pos2(right, bar.bottom()),
                 );
-                if show_button(ui, rect, *button, size.icon, color) {
+                if show_button(ui, rect, *button, color) {
                     ui.send_viewport_cmd(match button {
                         Button::Minimize => ViewportCommand::Minimized(true),
                         Button::Maximize => ViewportCommand::Maximized(true),
@@ -112,6 +113,7 @@ pub fn show(ui: &mut egui::Ui) {
                     ui.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
                 } else if response.drag_started_by(egui::PointerButton::Primary) {
                     ui.send_viewport_cmd(ViewportCommand::StartDrag);
+                    moving = true;
                 }
                 if !maximized {
                     // Keep the edge of the window visible on a dark background.
@@ -124,15 +126,10 @@ pub fn show(ui: &mut egui::Ui) {
                 }
             }
         });
+    moving
 }
 
-fn show_button(
-    ui: &egui::Ui,
-    rect: egui::Rect,
-    button: Button,
-    icon: f32,
-    color: egui::Color32,
-) -> bool {
+fn show_button(ui: &egui::Ui, rect: egui::Rect, button: Button, color: egui::Color32) -> bool {
     let id = ui.scope_id().with(button as u8);
     let response = ui.interact(rect, id, egui::Sense::click());
     let painter = ui.painter();
@@ -149,7 +146,7 @@ fn show_button(
     }
 
     let stroke = egui::Stroke::new(1.2, color);
-    let icon = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(icon));
+    let icon = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(ICON_SIZE));
     match button {
         Button::Minimize => {
             painter.line_segment([icon.left_center(), icon.right_center()], stroke);

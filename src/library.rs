@@ -164,7 +164,6 @@ impl Library {
             }
             game_changed = self.show_games(ui);
         });
-        self.show_accounts(ui, &ctx);
         ui.separator();
 
         let mut close = false;
@@ -222,21 +221,32 @@ impl Library {
         }
     }
 
-    /// Lets the user choose an account if there are two or more.
-    fn show_accounts(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let current = match self.source {
-            Source::Folder(_) => return,
-            _ if self.accounts.len() < 2 => return,
-            Source::Account(id) => id,
-            Source::LatestAccount => self.accounts[0].id,
+    /// Whether there is an account to show. A folder given at the start does not belong to one.
+    pub fn has_accounts(&self) -> bool {
+        !self.accounts.is_empty() && !matches!(self.source, Source::Folder(_))
+    }
+
+    /// The drop-down for choosing an account. As wide as the name, which is shortened if there is not
+    /// enough room. A single account is shown, but there is nothing to choose.
+    pub fn show_accounts(&mut self, ui: &mut egui::Ui) {
+        if self.accounts.len() < 2 {
+            ui.disable();
+        }
+        let Some((current, name)) = self.account().map(|account| (account.id, &account.name))
+        else {
+            return;
         };
-        let name = self
-            .accounts
-            .iter()
-            .find(|account| account.id == current)
-            .map_or("", |account| account.name.as_str());
+        let spacing = ui.spacing();
+        let used = spacing.icon_width + spacing.icon_spacing + spacing.button_padding.x * 2.0;
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let color = egui::Color32::PLACEHOLDER;
+        let text = ui.painter().layout_no_wrap(name.clone(), font, color);
+        let width = (text.size().x + used + 2.0).min(ui.available_width());
+
         let mut picked = None;
         egui::ComboBox::from_id_salt("account")
+            .width(width)
+            .truncate()
             .selected_text(name)
             .show_ui(ui, |ui| {
                 for account in &self.accounts {
@@ -251,7 +261,7 @@ impl Library {
         if let Some(id) = picked.filter(|id| *id != current) {
             self.source = Source::Account(id);
             self.account_changed = true;
-            self.reload(ctx);
+            self.reload(ui.ctx());
         }
     }
 
