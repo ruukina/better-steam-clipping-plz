@@ -50,6 +50,7 @@ enum Request {
     /// 이 시각에 있는 키프레임으로 빠르게 탐색한다.
     SeekKeyframe(f64),
     Pause(bool),
+    Mute(bool),
     /// 영상을 닫고 화면을 비운다.
     Close,
     /// 이 시각에 닿으면 영상의 끝처럼 멈춘다. `None`이면 끝까지 재생한다.
@@ -159,6 +160,7 @@ fn run_worker(
                     mpv.command("seek", &[&target, "absolute+keyframes"])
                 }
                 Request::Pause(paused) => mpv.set_property("pause", paused),
+                Request::Mute(muted) => mpv.set_property("mute", muted),
                 Request::Close => {
                     state.lock().unwrap().loaded = false;
                     mpv.command("stop", &[])
@@ -449,6 +451,10 @@ impl Player {
 
     pub fn pause(&mut self) {
         let _ = self.requests.send(Request::Pause(true));
+    }
+
+    pub fn mute(&mut self, muted: bool) {
+        let _ = self.requests.send(Request::Mute(muted));
     }
 
     /// `start`부터 `end`까지, 두 프레임을 모두 포함해 재생하고 `end`에서 멈춘다.

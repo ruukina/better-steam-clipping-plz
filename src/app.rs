@@ -41,6 +41,9 @@ const STEP_WIDTH: f32 = 40.0;
 
 const CLIP_ROW_HEIGHT: f32 = 24.0;
 
+/// 막대를 끌다가 이만큼 멈춰 있으면 소리를 다시 켠다.
+const DRAG_REST: Duration = Duration::from_millis(150);
+
 /// 이동 버튼을 누르고 있을 때 반복을 시작하기까지의 시간.
 const REPEAT_DELAY: Duration = Duration::from_millis(300);
 /// 누르고 있을 때 1초에 움직이는 횟수.
@@ -88,6 +91,8 @@ pub struct App {
     /// 이번 실행에서 연 영상들의 편집 상태.
     editors: HashMap<PathBuf, Editor>,
     drag: Option<Drag>,
+    /// 막대에서 위치를 옮겨 소리를 껐다면, 마지막으로 옮긴 때.
+    muted_at: Option<Instant>,
     held_step: Option<HeldStep>,
     /// 마우스로 누른 이동 버튼. 마우스가 벗어날 때까지 도움말이 탐색 막대를 가리지 않게 한다.
     clicked_step: Option<Step>,
@@ -118,6 +123,7 @@ impl eframe::App for App {
             editor.set_timeline(&timeline);
         }
         self.follow_playback();
+        self.unmute_after_drag(ui.ctx());
         self.toggle_with_space(ui.ctx());
         self.zoom_for_big_picture(ui.ctx());
         // 바깥을 눌러 드롭다운을 닫으면 그 클릭을 처리할 때는 이미 닫혀 있으므로 먼저 확인한다.
@@ -207,6 +213,7 @@ impl App {
             current: None,
             editors: HashMap::new(),
             drag: None,
+            muted_at: None,
             held_step: None,
             clicked_step: None,
             clicked_play: false,
@@ -265,6 +272,20 @@ impl App {
             && editor.focus() == Marker::Playhead
         {
             editor.move_marker(Marker::Playhead, timeline.nearest(position), &timeline);
+        }
+    }
+
+    /// 막대에서 마우스를 놓거나 멈추고, 그 위치의 장면이 나오면 소리를 다시 켠다.
+    fn unmute_after_drag(&mut self, ctx: &egui::Context) {
+        let Some(moved_at) = self.muted_at else {
+            return;
+        };
+        let moving = self.drag.is_some() && moved_at.elapsed() < DRAG_REST;
+        if moving || self.player.seeking() {
+            ctx.request_repaint_after(DRAG_REST);
+        } else {
+            self.player.mute(false);
+            self.muted_at = None;
         }
     }
 
@@ -457,6 +478,10 @@ impl App {
         if let Some(marker) = moved {
             if marker != Marker::Playhead {
                 self.player.pause();
+            }
+            // 끄는 동안에는 탐색 사이마다 소리가 토막토막 새어 나온다.
+            if self.muted_at.replace(Instant::now()).is_none() {
+                self.player.mute(true);
             }
             self.show_focused(timeline);
         }
