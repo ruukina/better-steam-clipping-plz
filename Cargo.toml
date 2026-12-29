@@ -8,13 +8,20 @@ publish = false
 [dependencies]
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
 data-encoding = "2.12.0"
-eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "glow", "system_fonts", "wayland", "x11"] }
+eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "glow", "system_fonts", "wayland"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 libmpv2 = "7.0.1"
+libmpv2-sys = "4.0.1"
 rfd = "0.18.0"
 roxmltree = "0.21.3"
 serde_json = "1.0.157"
 tungstenite = "0.30"
+
+# eframe의 x11 기능을 켜면 X11에서 GLX로 화면을 연다. VA-API로 디코딩한 장면을 바로 그리려면
+# EGL이어야 하므로, GLX를 뺀 나머지를 직접 켠다.
+[target.'cfg(target_os = "linux")'.dependencies]
+egui-winit = { version = "0.38.1", default-features = false, features = ["x11"] }
+glutin-winit = { version = "0.5.0", default-features = false, features = ["x11"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56.0"

@@ -1,6 +1,5 @@
 //! libmpv 재생기를 egui의 OpenGL 화면에 연결한다.
 
-use std::ffi::{CStr, CString, c_void};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,16 +11,12 @@ use std::time::{Duration, Instant};
 use eframe::glow::{self, HasContext};
 use eframe::{egui, egui_glow};
 use libmpv2::events::{Event, PropertyData};
-use libmpv2::render::{
-    OpenGLInitParams, RenderContext, RenderParam, RenderParamApiType, mpv_render_update,
-};
 use libmpv2::{Format, Mpv};
 
+use crate::mpv_render::RenderContext;
 use crate::playlist::{self, PlaylistDir};
 use crate::steam_markers::{self, SteamMarker};
 use crate::timeline::Timeline;
-
-type ProcLoader = Arc<dyn Fn(&CStr) -> *const c_void + Send + Sync>;
 
 struct Target {
     fbo: glow::Framebuffer,
@@ -30,7 +25,7 @@ struct Target {
 }
 
 struct Renderer {
-    context: Option<RenderContext<'static>>,
+    context: Option<RenderContext>,
     target: Option<Target>,
 }
 
@@ -244,21 +239,10 @@ impl Player {
                 .map_err(|e| format!("observe {name}: {e}"))?;
         }
 
-        let loader: ProcLoader = cc.get_proc_address.clone().ok_or("no OpenGL loader")?;
-        let mut context = mpv
-            .create_render_context(vec![
-                RenderParam::ApiType(RenderParamApiType::OpenGl),
-                RenderParam::InitParams(OpenGLInitParams {
-                    get_proc_address: |loader: &ProcLoader, name| {
-                        let name = CString::new(name).unwrap();
-                        loader(&name) as *mut c_void
-                    },
-                    ctx: loader,
-                }),
-            ])
-            .map_err(|e| format!("mpv render context: {e}"))?;
+        let loader = cc.get_proc_address.clone().ok_or("no OpenGL loader")?;
         let repaint = cc.egui_ctx.clone();
-        context.set_update_callback(move || repaint.request_repaint());
+        let context = RenderContext::new(mpv, &*loader, move || repaint.request_repaint())
+            .map_err(|e| format!("mpv render context: {e}"))?;
 
         let state = Arc::new(Mutex::new(State::default()));
         let (requests, receiver) = channel();
@@ -548,11 +532,7 @@ impl Player {
             let _ = worker.join();
         }
         let mut renderer = self.renderer.lock().unwrap();
-        if let Some(mut context) = renderer.context.take() {
-            // RenderContext는 콜백을 먼저 해제한 뒤 mpv 쪽을 정리한다.
-            // 그 사이에 불려도 안전하도록 아무것도 참조하지 않는 콜백으로 바꿔 둔다.
-            context.set_update_callback(|| {});
-        }
+        renderer.context = None;
         if let (Some(gl), Some(target)) = (gl, renderer.target.take()) {
             unsafe {
                 gl.delete_framebuffer(target.fbo);
@@ -586,14 +566,10 @@ impl Renderer {
             return;
         };
 
-        let new_frame = context
-            .update()
-            .is_ok_and(|flags| flags & mpv_render_update::Frame != 0);
+        let new_frame = context.has_new_frame();
         // 가린 동안에도 계속 그려 두어, 걷을 때 앞 영상의 화면이 남아 있지 않게 한다.
         if new_frame || resized || hidden {
-            if let Err(error) =
-                context.render::<ProcLoader>(target.fbo.0.get() as i32, size.0, size.1, true)
-            {
+            if let Err(error) = context.render(target.fbo.0.get() as i32, size) {
                 eprintln!("render: {error}");
             }
             if new_frame {

@@ -12,6 +12,7 @@ mod export;
 mod ffmpeg;
 mod file_name;
 mod library;
+mod mpv_render;
 mod player;
 mod playlist;
 mod recording;
