@@ -1,4 +1,4 @@
-//! 영상 목록, 재생 화면, 편집 조작부로 이루어진 화면.
+//! The main screen: the video list, the player and the editing controls.
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -15,51 +15,54 @@ use crate::library::{Change, Library};
 use crate::player::Player;
 use crate::recording::Recording;
 use crate::save_dialog::{ClipRow, SaveDialog};
+use crate::text::tr;
 use crate::timeline::Timeline;
 use crate::title_bar;
 use crate::track_bar::{self, Action, Drag};
 
-/// 화면이 충분히 클 때 처음 영상 영역의 너비.
+/// Width of the video area at the start, if the screen is large enough.
 const VIDEO_WIDTH: f32 = 1472.0;
 const BUTTON_WIDTH: f32 = 76.0;
 
-/// Big Picture에서 화면의 높이로 삼는 크기. 멀리서도 보이도록 Steam의 글자와 비슷하게 커진다.
+/// Height of the screen in Big Picture. Text becomes about as large as Steam's, to be readable from
+/// a distance.
 const BIG_PICTURE_HEIGHT: f32 = 850.0;
 
-/// 왼쪽 패널의 폭. 가장 좁을 때도 클립의 시각과 `Delete`가 겹치지 않는다.
+/// Width of the left panel. Even at the minimum, the times of a clip and `Delete` do not overlap.
 const LIBRARY_WIDTH: f32 = 360.0;
 const MIN_LIBRARY_WIDTH: f32 = 300.0;
-/// 왼쪽 패널을 넓혀도 남겨 두는 폭. 재생 버튼 줄이 모두 들어간다.
+/// The least width kept free when the left panel is widened. More is kept if the row of playback
+/// buttons is longer.
 const MIN_CONTROLS_WIDTH: f32 = 844.0;
 
-/// `Play Clip` 테두리와 그 안의 버튼 사이의 간격.
+/// Space between the `Play Clip` border and the buttons inside it.
 const GROUP_MARGIN: egui::Vec2 = egui::vec2(8.0, 11.0);
 const BUTTON_HEIGHT: f32 = 26.0;
-/// 재생 버튼과 이동 버튼은 `Play Clip` 테두리와 높이가 같다.
+/// The play and step buttons are as tall as the `Play Clip` border.
 const ROW_HEIGHT: f32 = BUTTON_HEIGHT + GROUP_MARGIN.y * 2.0;
 const STEP_WIDTH: f32 = 40.0;
 
 const CLIP_ROW_HEIGHT: f32 = 24.0;
 
-/// 막대를 끌다가 이만큼 멈춰 있으면 소리를 다시 켠다.
+/// Sound comes back after a drag on the bar has rested this long.
 const DRAG_REST: Duration = Duration::from_millis(150);
 
-/// 이동 버튼을 누르고 있을 때 반복을 시작하기까지의 시간.
+/// How long a step button is held before it starts to repeat.
 const REPEAT_DELAY: Duration = Duration::from_millis(300);
-/// 누르고 있을 때 1초에 움직이는 횟수.
+/// Steps per second while held.
 const FRAME_REPEATS_PER_SECOND: f64 = 36.0;
 const LONG_REPEATS_PER_SECOND: f64 = 12.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Step {
     Frames(isize),
-    /// 약 3초마다 있다.
+    /// There is one about every 3 seconds.
     Keyframes(isize),
     Seconds(f64),
 }
 
 impl Step {
-    /// 누르기 시작한 뒤 `held` 동안 반복했어야 하는 횟수.
+    /// How many repeats are due after holding for `held`.
     fn repeats(self, held: Duration) -> u32 {
         let rate = match self {
             Step::Frames(_) => FRAME_REPEATS_PER_SECOND,
@@ -76,7 +79,7 @@ impl Step {
     }
 }
 
-/// 누르고 있는 이동 버튼이나 방향키.
+/// The step button or arrow key being held.
 struct HeldStep {
     step: Step,
     since: Instant,
@@ -86,29 +89,34 @@ struct HeldStep {
 pub struct App {
     library: Library,
     player: Player,
-    /// 열려 있는 영상의 `session.mpd`.
+    /// `session.mpd` of the open video.
     current: Option<PathBuf>,
-    /// 이번 실행에서 연 영상들의 편집 상태.
+    /// Editing state of the videos opened in this run.
     editors: HashMap<PathBuf, Editor>,
     drag: Option<Drag>,
-    /// 막대에서 위치를 옮겨 소리를 껐다면, 마지막으로 옮긴 때.
+    /// When the position was last moved on the bar, if that muted the sound.
     muted_at: Option<Instant>,
     held_step: Option<HeldStep>,
-    /// 마우스로 누른 이동 버튼. 마우스가 벗어날 때까지 도움말이 탐색 막대를 가리지 않게 한다.
+    /// The step button pressed with the mouse. Its tooltip stays hidden until the mouse leaves, so
+    /// that it does not cover the bar.
     clicked_step: Option<Step>,
-    /// 재생 버튼을 누른 뒤 마우스가 아직 벗어나지 않았는지. 그동안 도움말을 숨긴다.
+    /// Whether the mouse is still on the play button after pressing it. The tooltip is hidden
+    /// meanwhile.
     clicked_play: bool,
     confirm_delete: Confirm,
-    /// 목록을 스크롤해 마지막으로 보여준 클립.
+    /// The clip the list was last scrolled to.
     revealed_clip: Option<usize>,
     save_dialog: SaveDialog,
-    /// 저장 창을 열 때의 클립. 저장하는 중에 영상 파일이 없어져도 그대로 보여준다.
+    /// The clips when the save dialog was opened. They stay visible even if the video files
+    /// disappear while saving.
     save_clips: Vec<ClipRow>,
-    /// 처음 창 크기를 정하기 전까지 그린 횟수. 정한 뒤에는 `None`.
+    /// Width of the row of playback buttons. It depends on the language.
+    controls_width: f32,
+    /// Number of passes drawn before the first window size is set. `None` afterwards.
     layout_passes: Option<u32>,
-    /// Steam의 Big Picture에서 실행했는지.
+    /// Whether the app was started from Steam's Big Picture.
     big_picture: bool,
-    /// 다음에 그릴 때 처리할 입력.
+    /// Input to handle in the next pass.
     late_events: Vec<egui::Event>,
 }
 
@@ -132,12 +140,12 @@ impl eframe::App for App {
         self.unmute_after_drag(ui.ctx());
         self.toggle_with_space(ui.ctx());
         self.zoom_for_big_picture(ui.ctx());
-        // 바깥을 눌러 드롭다운을 닫으면 그 클릭을 처리할 때는 이미 닫혀 있으므로 먼저 확인한다.
+        // Clicking outside closes a drop-down before the click is handled, so check this first.
         let choosing = egui::Popup::is_any_open(ui.ctx());
         title_bar::show(ui);
 
-        let max_width = ui.available_width() - MIN_CONTROLS_WIDTH;
-        // 아래쪽 여백은 맨 아래에 있는 버튼 줄이 정한다.
+        let max_width = ui.available_width() - self.controls_width.max(MIN_CONTROLS_WIDTH);
+        // The row of buttons at the bottom sets the bottom margin.
         let margin = egui::Margin {
             bottom: 0,
             ..egui::Margin::symmetric(8, 2)
@@ -147,8 +155,8 @@ impl eframe::App for App {
             .default_size(LIBRARY_WIDTH)
             .size_range(MIN_LIBRARY_WIDTH..=max_width.max(MIN_LIBRARY_WIDTH))
             .show(ui, |ui| {
-                // 스크롤바가 나타나는 순간 넘친 폭을 패널이 기억해 점점 넓어지지 않도록,
-                // 내용의 크기와 관계없이 주어진 자리만 차지한다.
+                // Takes only the given space whatever the size of the content. Otherwise the panel
+                // remembers the overflow at the moment the scroll bar appears and keeps growing.
                 let rect = ui.available_rect_before_wrap();
                 let mut content = ui.new_child(egui::UiBuilder::new().max_rect(rect));
                 self.clip_buttons(&mut content);
@@ -175,9 +183,9 @@ impl eframe::App for App {
             self.toggle_with_click(ui, video);
         }
         let message: &[&str] = if self.current.is_none() {
-            &["Select a video."]
+            &[tr().select_video]
         } else if self.player.failed() {
-            &["Cannot play this video.", "Try Refresh."]
+            tr().cannot_play
         } else {
             &[]
         };
@@ -201,8 +209,8 @@ impl eframe::App for App {
 }
 
 impl App {
-    /// `folder`가 있으면 Steam에 설정된 폴더에서 찾지 않고 그 폴더의 영상을 보여준다.
-    /// `big_picture`이면 창이 전체 화면으로 열려 있다.
+    /// With `folder`, shows the videos in that folder instead of the folder set in Steam.
+    /// With `big_picture`, the window is open in full screen.
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         folder: Option<PathBuf>,
@@ -227,13 +235,14 @@ impl App {
             revealed_clip: None,
             save_dialog: SaveDialog::new(&cc.egui_ctx),
             save_clips: Vec::new(),
+            controls_width: 0.0,
             layout_passes: (!big_picture).then_some(0),
             big_picture,
             late_events: Vec::new(),
         })
     }
 
-    /// 재생하지 못한 영상이 새로 읽은 목록에 있으면 다시 열고, 없으면 닫는다.
+    /// Opens the video that failed to play again if it is in the new list, and closes it if not.
     fn retry(&mut self, ctx: &egui::Context) {
         let current = self.current.as_deref();
         match current.and_then(|manifest| self.library.find(manifest).cloned()) {
@@ -242,7 +251,7 @@ impl App {
         }
     }
 
-    /// 아무 영상도 고르지 않은 상태로 돌아간다. 만들어 둔 클립은 남아 있다.
+    /// Goes back to having no video selected. The clips made so far are kept.
     fn close(&mut self) {
         self.library.deselect();
         self.player.close();
@@ -271,7 +280,7 @@ impl App {
         self.editors.get_mut(self.current.as_ref()?)
     }
 
-    /// 현재 위치 마커가 포커스를 갖고 있으면 재생 위치를 따라가게 한다.
+    /// Makes the playhead follow playback while it has the focus.
     fn follow_playback(&mut self) {
         let position = self.player.position();
         if let Some(timeline) = self.player.timeline()
@@ -282,7 +291,8 @@ impl App {
         }
     }
 
-    /// 막대에서 마우스를 놓거나 멈추고, 그 위치의 장면이 나오면 소리를 다시 켠다.
+    /// Turns the sound back on when the mouse is released or rests on the bar and the frame there
+    /// is shown.
     fn unmute_after_drag(&mut self, ctx: &egui::Context) {
         let Some(moved_at) = self.muted_at else {
             return;
@@ -296,7 +306,7 @@ impl App {
         }
     }
 
-    /// 포커스된 마커의 프레임을 영상으로 보여준다.
+    /// Shows the frame of the focused marker.
     fn show_focused(&mut self, timeline: &Timeline) {
         if let Some(editor) = self.editor() {
             let time = timeline.time(editor.focused_frame());
@@ -304,17 +314,17 @@ impl App {
         }
     }
 
-    /// 클립을 저장하고 만드는 버튼. 클립 목록의 크기와 관계없이 항상 맨 아래에 있다.
+    /// The buttons to save and add clips. Always at the bottom, whatever the size of the clip list.
     fn clip_buttons(&mut self, ui: &mut egui::Ui) {
         let timeline = self.player.timeline();
         let editor = self.editor().filter(|_| timeline.is_some());
         let clip_count = editor.as_ref().map_or(0, |editor| editor.clips().len());
-        // 영상을 열기 전에는 이유 없이 꺼 둔다.
+        // Before a video is open, the button is disabled without a reason.
         let blocked = match (editor, &timeline) {
             (Some(editor), Some(timeline)) => {
                 editor.new_clip(timeline).err().map(|reason| match reason {
-                    CannotAdd::Full => format!("Up to {MAX_CLIPS} clips."),
-                    CannotAdd::SameClip => "Same clip already exists.".to_owned(),
+                    CannotAdd::Full => (tr().too_many_clips)(MAX_CLIPS),
+                    CannotAdd::SameClip => tr().same_clip.to_owned(),
                 })
             }
             _ => Some(String::new()),
@@ -330,9 +340,9 @@ impl App {
                     let width = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
                     let button = |text| egui::Button::new(text).min_size(egui::vec2(width, 32.0));
                     save |= ui
-                        .add_enabled(clip_count > 0, button("Save Clips (S)"))
+                        .add_enabled(clip_count > 0, button(tr().save_clips))
                         .clicked();
-                    let mut response = ui.add_enabled(blocked.is_none(), button("Add Clip (A)"));
+                    let mut response = ui.add_enabled(blocked.is_none(), button(tr().add_clip));
                     if let Some(reason) = blocked.as_ref().filter(|reason| !reason.is_empty()) {
                         response = response.on_disabled_hover_text(reason);
                     }
@@ -354,7 +364,7 @@ impl App {
             let watching = editor.focus() == Marker::Playhead;
             editor.add_clip(&timeline);
             self.player.pause();
-            // 현재 위치를 보고 있었다면 영상이 이미 그 자리에 있다.
+            // If the playhead was being watched, the video is already there.
             if !watching {
                 self.show_focused(&timeline);
             }
@@ -369,7 +379,7 @@ impl App {
         self.save_dialog.show(ctx, window, &self.save_clips, folder);
     }
 
-    /// 영상 목록 아래에 클립을 보여준다. 클립이 없으면 자리를 차지하지 않는다.
+    /// Shows the clips below the video list. Takes no space without clips.
     fn clip_list(&mut self, ui: &mut egui::Ui) {
         let Some(timeline) = self.player.timeline() else {
             return;
@@ -398,7 +408,7 @@ impl App {
             .show(ui, |ui| {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    ui.strong("Clips");
+                    ui.strong(tr().clips);
                     ui.weak(format!("{} / {MAX_CLIPS}", editor.clips().len()));
                 });
                 egui::ScrollArea::vertical()
@@ -415,7 +425,7 @@ impl App {
                             }
                             if selected == Some(index) {
                                 if reveal || delete_key {
-                                    // `Delete`가 가려지지 않게 한다.
+                                    // Keeps `Delete` in view.
                                     row.scroll_to_me(None);
                                 }
                                 delete = delete_button(ui, row.rect, confirm_delete, delete_key);
@@ -450,10 +460,11 @@ impl App {
                 |ui| {
                     ui.set_min_height(ROW_HEIGHT);
                     self.buttons(ui, timeline.as_deref());
+                    self.controls_width = ui.min_rect().width() + 16.0;
                 },
             );
         });
-        // 테두리의 아래쪽 선에 걸친 `Play Clip`의 아랫부분이 들어갈 자리.
+        // Room for the lower half of `Play Clip`, which sits on the bottom line of the border.
         ui.add_space(10.0);
     }
 
@@ -472,7 +483,7 @@ impl App {
             }
             Some(Action::Focus(marker)) => {
                 editor.set_focus(marker);
-                // 이미 보고 있는 마커를 누르기만 했다면 재생을 방해하지 않는다.
+                // Clicking the marker already being watched does not interrupt playback.
                 (marker != focus).then_some(marker)
             }
             Some(Action::SelectClip(index)) => {
@@ -486,7 +497,7 @@ impl App {
             if marker != Marker::Playhead {
                 self.player.pause();
             }
-            // 끄는 동안에는 탐색 사이마다 소리가 토막토막 새어 나온다.
+            // During a drag, bits of sound would leak out between seeks.
             if self.muted_at.replace(Instant::now()).is_none() {
                 self.player.mute(true);
             }
@@ -504,38 +515,39 @@ impl App {
             (
                 Face::Keyframe(Direction::Back),
                 Step::Keyframes(-1),
-                "Previous keyframe (Ctrl+←)",
+                tr().previous_keyframe,
             ),
             (
-                Face::Text("-1s"),
+                Face::Text(tr().back_one_second),
                 Step::Seconds(-1.0),
-                "Back 1 second (Shift+←)",
+                tr().back_one_second_hint,
             ),
             (
                 Face::Frame(Direction::Back),
                 Step::Frames(-1),
-                "Previous frame (←)",
+                tr().previous_frame,
             ),
             (
                 Face::Frame(Direction::Forward),
                 Step::Frames(1),
-                "Next frame (→)",
+                tr().next_frame,
             ),
             (
-                Face::Text("+1s"),
+                Face::Text(tr().forward_one_second),
                 Step::Seconds(1.0),
-                "Forward 1 second (Shift+→)",
+                tr().forward_one_second_hint,
             ),
             (
                 Face::Keyframe(Direction::Forward),
                 Step::Keyframes(1),
-                "Next keyframe (Ctrl+→)",
+                tr().next_keyframe,
             ),
         ] {
             if step == Step::Frames(1) {
                 self.play_button(ui, timeline);
             }
-            // egui는 오래 누른 버튼을 클릭에서 제외하므로, 계속 누를 수 있게 드래그도 받는다.
+            // egui does not count a long press as a click, so drags are also accepted to allow
+            // holding.
             let sense = egui::Sense::click_and_drag();
             let button = transport_button(ui, face, STEP_WIDTH, sense, hint);
             if self.clicked_step == Some(step) && !button.hovered() {
@@ -555,7 +567,7 @@ impl App {
         if let Some(timeline) = timeline
             && let Some(editor) = self.editor()
         {
-            // 어느 마커의 시각인지 글자색으로 나타낸다.
+            // The text color shows which marker the time belongs to.
             let time = format_time(timeline.elapsed(editor.focused_frame()));
             let color = track_bar::color(editor.focus());
             ui.label(egui::RichText::new(time).monospace().color(color));
@@ -568,9 +580,9 @@ impl App {
 
     fn play_button(&mut self, ui: &mut egui::Ui, timeline: Option<&Timeline>) {
         let (face, hint) = if self.player.playing() {
-            (Face::Pause, "Pause (Space)")
+            (Face::Pause, tr().pause)
         } else {
-            (Face::Play, "Play (Space)")
+            (Face::Play, tr().play)
         };
         let button = transport_button(ui, face, BUTTON_WIDTH, egui::Sense::click(), hint);
         self.clicked_play &= button.hovered();
@@ -585,25 +597,23 @@ impl App {
         }
     }
 
-    /// 선택된 클립을 처음부터, 또는 포커스된 마커의 위치부터 재생하는 버튼 묶음.
+    /// The buttons that play the selected clip from its start or from the focused marker.
     fn play_clip(&mut self, ui: &mut egui::Ui) {
         let ready = self.player.timeline().is_some();
         let target = self.editor().filter(|_| ready).and_then(|editor| {
             let clip = editor.selected_clip()?;
             Some((clip, editor.focused_frame()))
         });
-        let title = match self.editor().and_then(|editor| editor.selected()) {
-            Some(index) => format!("Play Clip {}", index + 1),
-            None => "Play Clip".to_owned(),
-        };
+        let selected = self.editor().and_then(|editor| editor.selected());
+        let title = (tr().play_clip)(selected.map(|index| index + 1));
         let clip = target.map(|(clip, _)| clip);
         let here = target
             .filter(|(clip, frame)| (clip.start..clip.end).contains(frame))
             .map(|(_, frame)| frame);
 
         ui.add_space(GROUP_MARGIN.x);
-        let from_start = ui.add_enabled(clip.is_some(), wide_button("From Start (C)"));
-        let from_here = ui.add_enabled(here.is_some(), wide_button("From Here (V)"));
+        let from_start = ui.add_enabled(clip.is_some(), wide_button(tr().from_start));
+        let from_here = ui.add_enabled(here.is_some(), wide_button(tr().from_here));
         ui.add_space(GROUP_MARGIN.x);
         let group = from_start.rect.union(from_here.rect).expand2(GROUP_MARGIN);
         paint_group(ui, group, &title, clip.is_some());
@@ -620,7 +630,7 @@ impl App {
         if let (Some(clip), Some(start)) = (clip, start)
             && let Some(editor) = self.editor()
         {
-            // 재생 중인 위치부터라면 이미 그 자리에 있으므로 탐색하지 않는다.
+            // Playback is already at this position, so do not seek.
             let already_here = !restart && playing && editor.focus() == Marker::Playhead;
             editor.set_focus(Marker::Playhead);
             if already_here {
@@ -635,7 +645,7 @@ impl App {
         if self.save_dialog.is_open() {
             return;
         }
-        // 위젯이 키보드 포커스를 가지면 스페이스바와 방향키를 버튼 조작으로 가로챈다.
+        // A widget with keyboard focus would take the space bar and the arrow keys for itself.
         ctx.memory_mut(|memory| {
             if let Some(id) = memory.focused() {
                 memory.surrender_focus(id);
@@ -648,7 +658,7 @@ impl App {
         }
     }
 
-    /// 영상과 그 주위의 여백을 클릭하면 스페이스바를 누른 것과 같다.
+    /// Clicking the video or the space around it is the same as pressing the space bar.
     fn toggle_with_click(&mut self, ui: &egui::Ui, video: egui::Rect) {
         if self.save_dialog.is_open() || self.player.failed() {
             return;
@@ -662,15 +672,16 @@ impl App {
         }
     }
 
-    /// 이번에 단축키를 눌렀는지. 저장 창에는 글자를 입력하므로, 열려 있으면 듣지 않는다.
+    /// Whether the shortcut was just pressed. Ignored while the save dialog is open, because text
+    /// is typed there.
     fn shortcut(&self, ctx: &egui::Context, key: egui::Key) -> bool {
         !self.save_dialog.is_open()
             && ctx.input(|input| input.events.iter().any(|event| is_shortcut(event, key)))
     }
 
-    /// 포커스된 마커의 위치에서 재생하고, 포커스는 현재 위치로 옮긴다.
+    /// Plays from the focused marker and moves the focus to the playhead.
     ///
-    /// 끝까지 재생한 뒤에는 처음부터 다시 재생한다.
+    /// After playing to the end, starts again from the beginning.
     fn toggle_playback(&mut self, timeline: &Timeline) {
         if self.player.playing() {
             self.player.pause();
@@ -680,7 +691,7 @@ impl App {
         let Some(editor) = self.editor() else {
             return;
         };
-        // 마지막 프레임 뒤에는 소리만 남아 있을 수 있다.
+        // There may be only sound after the last frame.
         let at_end = at_end || editor.focused_frame() == timeline.last();
         let frame = if at_end { 0 } else { editor.focused_frame() };
         editor.move_marker(Marker::Playhead, frame, timeline);
@@ -688,9 +699,9 @@ impl App {
         self.player.play();
     }
 
-    /// 누르는 순간 한 번 움직이고, 계속 누르고 있으면 정해진 속도로 반복한다.
+    /// Moves once when pressed, and repeats at a fixed rate while held.
     ///
-    /// 탐색이 그 속도를 따라오지 못하면 화면은 중간 프레임을 건너뛰고 가장 최근 위치를 보여준다.
+    /// If seeking cannot keep up, frames in between are skipped and the latest position is shown.
     fn hold_step(&mut self, ctx: &egui::Context, held: Option<Step>, timeline: Option<&Timeline>) {
         let (Some(step), Some(timeline)) = (held, timeline) else {
             self.held_step = None;
@@ -732,7 +743,8 @@ impl App {
         self.show_focused(timeline);
     }
 
-    /// Big Picture에서 창의 높이에 맞춰 확대한다. 창은 곧 전체 화면 크기가 된다.
+    /// Zooms to fit the height of the window in Big Picture. The window soon becomes as large as
+    /// the screen.
     fn zoom_for_big_picture(&self, ctx: &egui::Context) {
         if !self.big_picture {
             return;
@@ -744,14 +756,15 @@ impl App {
         }
     }
 
-    /// 처음 한 번, 영상 영역이 16:9가 되면서 화면에 들어가는 크기로 창을 맞춘다.
+    /// Once at the start, sizes the window so that the video area is 16:9 and the window fits the
+    /// screen.
     fn fit_window(&mut self, ctx: &egui::Context, video: egui::Vec2) {
         let Some(passes) = &mut self.layout_passes else {
             return;
         };
         *passes += 1;
         if *passes < 3 {
-            // 패널 크기가 자리 잡을 때까지 기다린다.
+            // Wait for the panel sizes to settle.
             ctx.request_repaint();
             return;
         }
@@ -776,16 +789,16 @@ fn clip_row(timeline: &Timeline, clip: Clip) -> ClipRow {
     }
 }
 
-/// 목록에 보여줄 클립의 시작, 끝, 길이.
+/// Start, end and length of a clip as shown in the lists.
 fn clip_text(timeline: &Timeline, clip: Clip) -> [String; 3] {
     [
         format_time(timeline.elapsed(clip.start)),
         format_time(timeline.elapsed(clip.end)),
-        format!("{:.1}s", timeline.length(clip.start, clip.end)),
+        (tr().clip_length)(timeline.length(clip.start, clip.end)),
     ]
 }
 
-/// 클립 줄의 오른쪽 끝에 겹쳐 놓는 `Delete`. 확인까지 받으면 `true`를 돌려준다.
+/// `Delete`, placed over the right end of the clip row. Returns `true` once confirmed.
 fn delete_button(
     ui: &mut egui::Ui,
     row: egui::Rect,
@@ -797,10 +810,10 @@ fn delete_button(
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(layout));
     ui.spacing_mut().button_padding.y = 0.0;
     let size = egui::vec2(58.0, area.height());
-    confirm.button(&mut ui, "Delete", size, true, true, shortcut)
+    confirm.button(&mut ui, tr().delete, size, true, true, shortcut)
 }
 
-/// 버튼 묶음을 둘러싼 테두리. 아래쪽 선 위에 이름을 적는다.
+/// The border around a group of buttons. The title is on the bottom line.
 fn paint_group(ui: &egui::Ui, rect: egui::Rect, title: &str, enabled: bool) {
     let visuals = ui.visuals();
     let fade = if enabled { 1.0 } else { 0.6 };
@@ -814,7 +827,7 @@ fn paint_group(ui: &egui::Ui, rect: egui::Rect, title: &str, enabled: bool) {
         egui::pos2(rect.left() + 10.0 + text.size().x / 2.0, rect.bottom()),
         text.size(),
     );
-    // 이름이 놓이는 곳의 선을 지운다.
+    // Erase the line behind the title.
     painter.rect_filled(place.expand2(egui::vec2(4.0, 0.0)), 0.0, visuals.panel_fill);
     painter.galley(place.min, text, color);
 }
@@ -825,19 +838,19 @@ enum Direction {
     Forward,
 }
 
-/// 재생 버튼과 이동 버튼에 그리는 것.
+/// What is drawn on the play and step buttons.
 #[derive(Clone, Copy)]
 enum Face {
     Play,
     Pause,
-    /// 삼각형과 막대.
+    /// A triangle and a bar.
     Frame(Direction),
-    /// 삼각형 두 개.
+    /// Two triangles.
     Keyframe(Direction),
     Text(&'static str),
 }
 
-/// `name`은 화면을 읽어 주는 프로그램에 알려 줄 이름이다.
+/// `name` is what screen readers say.
 fn transport_button(
     ui: &mut egui::Ui,
     face: Face,
@@ -865,7 +878,8 @@ fn paint_icon(painter: &egui::Painter, center: egui::Pos2, face: Face, color: eg
         let rect = egui::Rect::from_center_size(center + egui::vec2(x, 0.0), size);
         painter.rect_filled(rect, 1.0, color);
     };
-    // `x`는 가운데에서 삼각형의 가운데까지의 거리. 뒤로 가는 아이콘은 좌우를 뒤집는다.
+    // `x` is the distance from the center to the center of the triangle. Icons for going back are
+    // mirrored.
     let triangle = |x: f32, size: egui::Vec2, direction: Direction| {
         let flip = match direction {
             Direction::Back => -1.0,
@@ -911,9 +925,9 @@ fn wide_button(text: &str) -> egui::Button<'_> {
     egui::Button::new(text).min_size(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT))
 }
 
-/// `key`만 새로 눌렀는지. 계속 누르고 있어 반복된 것은 세지 않는다.
+/// Whether `key` was newly pressed. Repeats from holding it are not counted.
 ///
-/// 키 배열이 영문이 아니어서 다른 글자로 들어오면 egui가 키의 위치로 `key`를 정한다.
+/// If the keyboard layout gives a non-English letter, egui sets `key` from the position of the key.
 fn is_shortcut(event: &egui::Event, wanted: egui::Key) -> bool {
     matches!(
         event,
@@ -922,9 +936,9 @@ fn is_shortcut(event: &egui::Event, wanted: egui::Key) -> bool {
     )
 }
 
-/// 누르고 있는 좌우 방향키에 해당하는 이동. `current`는 지금 하고 있는 이동이다.
+/// The step for the left or right arrow key being held. `current` is the step already in progress.
 fn held_arrow_key(ctx: &egui::Context, current: Option<Step>) -> Option<Step> {
-    // 한 번 그리는 사이에 눌렀다 뗀 키도 놓치지 않도록 누른 순간도 함께 본다.
+    // Also looks at press events, so that a key pressed and released within one pass is not missed.
     let held = |key| ctx.input(|input| input.key_down(key) || input.key_pressed(key));
     let forward = match (held(egui::Key::ArrowLeft), held(egui::Key::ArrowRight)) {
         (true, false) => false,
@@ -945,8 +959,8 @@ fn held_arrow_key(ctx: &egui::Context, current: Option<Step>) -> Option<Step> {
         };
         (input.events.iter().any(pressed), input.modifiers)
     });
-    // Ctrl이나 Shift를 방향키보다 먼저 떼어도 한 프레임이 더 움직이지 않도록,
-    // 이동의 크기는 방향키를 누르는 순간에 정한다.
+    // The size of the step is set when the arrow key is pressed. Otherwise releasing Ctrl or Shift
+    // before the arrow key would move one more frame.
     if !newly_pressed && let Some(step) = current.filter(|step| step.forward() == forward) {
         return Some(step);
     }
@@ -964,9 +978,10 @@ fn arrow_step(forward: bool, modifiers: egui::Modifiers) -> Step {
     }
 }
 
-/// 한 번 그리는 사이에 마우스를 눌렀다 떼었으면, 뗀 것부터 `late`에 두었다가 다음에 그릴 때 처리한다.
+/// If the mouse was pressed and released within one pass, keeps the events from the release on in
+/// `late` for the next pass.
 ///
-/// 탐색 막대와 이동 버튼은 누르고 있는 동안 움직이므로, 함께 처리하면 누른 것을 놓친다.
+/// The bar and the step buttons act while held, so they would miss the press if both came together.
 fn split_quick_clicks(events: &mut Vec<egui::Event>, late: &mut Vec<egui::Event>) {
     events.splice(0..0, late.drain(..));
     let mut down = Vec::new();
@@ -986,12 +1001,12 @@ fn split_quick_clicks(events: &mut Vec<egui::Event>, late: &mut Vec<egui::Event>
     }
 }
 
-/// 창의 높이가 `height`픽셀일 때 Big Picture에서 쓰는 배율.
+/// Zoom in Big Picture for a window `height` pixels tall.
 fn big_picture_scale(height: f32) -> f32 {
     (height / BIG_PICTURE_HEIGHT).max(1.0)
 }
 
-/// 영상을 뺀 나머지 화면의 크기가 `panels`일 때, 영상이 16:9로 들어맞는 창 크기.
+/// The window size at which the video is exactly 16:9, when the rest of the screen takes `panels`.
 fn window_size(panels: egui::Vec2, monitor: Option<egui::Vec2>) -> egui::Vec2 {
     let mut width = VIDEO_WIDTH;
     if let Some(monitor) = monitor {
@@ -1030,7 +1045,7 @@ mod tests {
             events
         };
 
-        // 빠르게 두 번 눌러도 순서와 횟수가 그대로다.
+        // Two quick clicks keep their order and count.
         let double_click = vec![press(), release(), press(), release()];
         assert_eq!(frame(double_click), [press()]);
         assert_eq!(frame(vec![Event::PointerGone]), [release(), press()]);

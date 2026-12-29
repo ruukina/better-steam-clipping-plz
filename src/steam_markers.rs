@@ -1,17 +1,18 @@
-//! 게임하면서 Steam에 남긴 사용자 마커와 도전 과제를 읽는다.
+//! Reads the user markers and achievements that Steam recorded during a game.
 
 use std::collections::HashMap;
 use std::path::Path;
 
 use serde_json::Value;
 
+use crate::text::{self, tr};
 use crate::timeline::Timeline;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SteamMarker {
     pub frame: usize,
     pub kind: Kind,
-    /// 사용자 마커에 적은 제목이나 도전 과제의 이름.
+    /// The title of a user marker or the name of an achievement.
     pub name: Option<String>,
 }
 
@@ -22,16 +23,15 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// Steam의 영어 화면에서 쓰는 이름.
     pub fn label(self) -> &'static str {
         match self {
-            Kind::User => "User Marker",
-            Kind::Achievement => "Achievement",
+            Kind::User => tr().user_marker,
+            Kind::Achievement => tr().achievement,
         }
     }
 }
 
-/// 영상에 들어 있는 마커를 시간 순서로 돌려준다. `steam`은 Steam이 설치된 폴더다.
+/// Returns the markers in the video in order of time. `steam` is the Steam folder.
 pub fn read(manifest: &Path, timeline: &Timeline, steam: Option<&Path>) -> Vec<SteamMarker> {
     let Some((app_id, entries)) = entries(manifest) else {
         return Vec::new();
@@ -40,14 +40,15 @@ pub fn read(manifest: &Path, timeline: &Timeline, steam: Option<&Path>) -> Vec<S
         .filter(|_| entries.iter().any(|entry| entry.kind == Kind::Achievement))
         .and_then(|steam| {
             let file = format!("appcache/stats/UserGameStatsSchema_{app_id}.bin");
-            Some(achievement_names(&std::fs::read(steam.join(file)).ok()?))
+            let schema = std::fs::read(steam.join(file)).ok()?;
+            Some(achievement_names(&schema, text::steam_language()))
         })
         .unwrap_or_default();
 
     let shown = timeline.time(0)..=timeline.end_time(timeline.last());
     let mut markers: Vec<SteamMarker> = entries
         .into_iter()
-        // Steam에서 자른 클립에도 원래 영상의 마커가 모두 적혀 있다.
+        // Clips cut in Steam also list every marker of the original video.
         .filter(|entry| shown.contains(&entry.time))
         .map(|entry| SteamMarker {
             frame: timeline.nearest(entry.time),
@@ -65,17 +66,18 @@ pub fn read(manifest: &Path, timeline: &Timeline, steam: Option<&Path>) -> Vec<S
 #[derive(Debug, PartialEq)]
 struct Entry {
     kind: Kind,
-    /// 영상에 적힌 시각과 같은 기준의 초.
+    /// Seconds on the same basis as the times in the video.
     time: f64,
-    /// 사용자 마커에 적은 제목이나 도전 과제의 내부 이름.
+    /// The title of a user marker or the internal name of an achievement.
     name: String,
 }
 
-/// 영상이 들어 있는 타임라인의 앱 번호와 기록들.
+/// App ID and entries of the timeline that contains the video.
 fn entries(manifest: &Path) -> Option<(u64, Vec<Entry>)> {
     let session = manifest.parent()?;
     let folder = session.parent()?.parent()?;
-    // 클립의 정보는 클립 폴더에, 백그라운드 녹화 영상의 정보는 녹화 영상 폴더에 있다.
+    // The information about a clip is in the clip folder, and about a background recording in the
+    // recordings folder.
     let info = std::fs::read(folder.join("clip.pb"))
         .or_else(|_| std::fs::read(folder.join("gamerecording.pb")))
         .ok()?;
@@ -89,11 +91,11 @@ fn entries(manifest: &Path) -> Option<(u64, Vec<Entry>)> {
 struct Source {
     name: String,
     app_id: u64,
-    /// 타임라인이 시작한 뒤 영상의 0초까지 지난 밀리초.
+    /// Milliseconds from the start of the timeline to 0 seconds in the video.
     offset: u64,
 }
 
-/// `clip.pb`나 `gamerecording.pb`에서 영상 `session`이 속한 타임라인을 찾는다.
+/// Finds the timeline of the video `session` in `clip.pb` or `gamerecording.pb`.
 fn find_timeline(info: &[u8], session: &str) -> Option<Source> {
     fields(info)
         .filter_map(|field| field.message(1))
@@ -114,7 +116,7 @@ fn find_timeline(info: &[u8], session: &str) -> Option<Source> {
 }
 
 fn read_entries(timeline: &Value, offset: u64) -> Vec<Entry> {
-    // Steam은 숫자를 문자열로 적는다.
+    // Steam writes numbers as strings.
     let number = |value: &Value| value.as_f64().or_else(|| value.as_str()?.parse().ok());
     let entries = timeline["entries"].as_array().into_iter().flatten();
     entries
@@ -133,7 +135,7 @@ fn read_entries(timeline: &Value, offset: u64) -> Vec<Entry> {
         .collect()
 }
 
-/// Protocol Buffers 메시지의 필드 하나.
+/// One field of a Protocol Buffers message.
 struct Field<'a> {
     id: u64,
     value: FieldValue<'a>,
@@ -142,7 +144,7 @@ struct Field<'a> {
 enum FieldValue<'a> {
     Number(u64),
     Bytes(&'a [u8]),
-    /// 쓰지 않는 고정 길이 값.
+    /// Fixed-length values, which are not used.
     Fixed,
 }
 
@@ -162,7 +164,7 @@ impl<'a> Field<'a> {
     }
 }
 
-/// 메시지의 필드를 차례로 읽는다. 잘못된 자리를 만나면 거기서 끝낸다.
+/// Reads the fields of a message in order. Stops at the first invalid one.
 fn fields(mut data: &[u8]) -> impl Iterator<Item = Field<'_>> {
     std::iter::from_fn(move || {
         let key = varint(&mut data)?;
@@ -195,22 +197,27 @@ fn varint(data: &mut &[u8]) -> Option<u64> {
     None
 }
 
-/// 게임의 도전 과제 파일에서 내부 이름마다 영어 이름을 읽는다.
-fn achievement_names(mut data: &[u8]) -> HashMap<String, String> {
+/// Reads the names in `language` for each internal name from the achievement file of a game.
+///
+/// Uses the English name if there is none in that language.
+fn achievement_names(mut data: &[u8], language: &str) -> HashMap<String, String> {
     let mut names = HashMap::new();
     if let Some(root) = Node::read_children(&mut data, 0) {
-        collect_names(&root, &mut names);
+        collect_names(&root, language, &mut names);
     }
     names
 }
 
-fn collect_names(nodes: &[(String, Node)], names: &mut HashMap<String, String>) {
+fn collect_names(nodes: &[(String, Node)], language: &str, names: &mut HashMap<String, String>) {
     if let Some(Node::Text(id)) = find(nodes, "name")
         && let Some(Node::Children(display)) = find(nodes, "display")
         && let Some(name) = find(display, "name")
     {
         let name = match name {
-            Node::Children(languages) => find(languages, "english"),
+            Node::Children(languages) => [language, "english"]
+                .into_iter()
+                .filter_map(|language| find(languages, language))
+                .find(|name| matches!(name, Node::Text(name) if !name.is_empty())),
             name => Some(name),
         };
         if let Some(Node::Text(name)) = name
@@ -221,7 +228,7 @@ fn collect_names(nodes: &[(String, Node)], names: &mut HashMap<String, String>) 
     }
     for (_, node) in nodes {
         if let Node::Children(children) = node {
-            collect_names(children, names);
+            collect_names(children, language, names);
         }
     }
 }
@@ -231,15 +238,15 @@ fn find<'a>(nodes: &'a [(String, Node)], key: &str) -> Option<&'a Node> {
     nodes.find(|(name, _)| name == key).map(|(_, node)| node)
 }
 
-/// Steam이 쓰는 이진 KeyValues의 값.
+/// A value of the binary KeyValues used by Steam.
 enum Node {
     Children(Vec<(String, Node)>),
     Text(String),
-    /// 쓰지 않는 숫자.
+    /// Numbers, which are not used.
     Number,
 }
 
-/// 잘못된 파일을 읽다가 스택이 넘치지 않게 하는 한계. 실제 파일은 7단계다.
+/// A limit that keeps a broken file from overflowing the stack. Real files have 7 levels.
 const MAX_DEPTH: usize = 32;
 
 impl Node {
@@ -266,7 +273,7 @@ impl Node {
     }
 }
 
-/// 0으로 끝나는 문자열.
+/// A string that ends with 0.
 fn text(data: &mut &[u8]) -> Option<String> {
     let end = data.iter().position(|byte| *byte == 0)?;
     let bytes = data.split_off(..=end)?;
@@ -278,14 +285,15 @@ mod tests {
     use super::*;
     use crate::test_dir;
 
-    /// 길이가 127바이트를 넘지 않는 필드.
+    /// A field no longer than 127 bytes.
     fn bytes(id: u8, content: &[u8]) -> Vec<u8> {
         [&[id << 3 | 2, content.len() as u8], content].concat()
     }
 
-    /// `name` 타임라인의 5.299초에 시작한 영상 `session`의 정보.
+    /// Information about the video `session`, which started at 5.299 seconds in the timeline
+    /// `name`.
     fn info(name: &str, session: &str) -> Vec<u8> {
-        // 10번 필드의 5299.
+        // 5299 in field 10.
         let segment = [bytes(1, session.as_bytes()), vec![80, 0xb3, 0x29]].concat();
         let timeline = [bytes(1, name.as_bytes()), vec![16, 42], bytes(5, &segment)].concat();
         bytes(1, &timeline)
@@ -304,7 +312,12 @@ mod tests {
         let nested =
             |key: &str, content: &[u8]| [b"\0", key.as_bytes(), b"\0", content, b"\x08"].concat();
         let text = |key: &str, value: &str| format!("\x01{key}\0{value}\0").into_bytes();
-        let languages = [text("german", "Sieg"), text("english", "Victory")].concat();
+        let languages = [
+            text("koreana", "승리"),
+            text("english", "Victory"),
+            text("french", ""),
+        ]
+        .concat();
         let achievement = [
             text("name", "ACH_1"),
             nested("display", &nested("name", &languages)),
@@ -351,7 +364,7 @@ mod tests {
             read(clip, &frames(0, 50), None),
             [(27, Kind::Achievement, None)]
         );
-        // Steam에서 5.2초부터 자른 클립.
+        // A clip cut in Steam from 5.2 seconds.
         assert_eq!(
             read(clip, &frames(52, 105), Some(&root)),
             [(23, Kind::User, None)]
@@ -360,13 +373,22 @@ mod tests {
     }
 
     #[test]
+    fn reads_achievement_names_in_the_language_or_english() {
+        let name = |language| achievement_names(&schema(), language).remove("ACH_1");
+        assert_eq!(name("koreana").as_deref(), Some("승리"));
+        assert_eq!(name("english").as_deref(), Some("Victory"));
+        assert_eq!(name("french").as_deref(), Some("Victory"));
+        assert_eq!(name("german").as_deref(), Some("Victory"));
+    }
+
+    #[test]
     fn ignores_broken_files() {
         assert!(find_timeline(&[10, 200, 1], "fg").is_none());
         assert!(find_timeline(&[0xff; 20], "fg").is_none());
-        assert!(achievement_names(&[0; 200]).is_empty());
+        assert!(achievement_names(&[0; 200], "english").is_empty());
         let schema = schema();
         for end in 0..schema.len() {
-            achievement_names(&schema[..end]);
+            achievement_names(&schema[..end], "english");
         }
     }
 }

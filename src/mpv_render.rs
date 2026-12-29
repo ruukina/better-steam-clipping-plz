@@ -1,6 +1,7 @@
-//! mpv가 영상을 그리는 OpenGL 화면.
+//! The OpenGL surface mpv draws the video on.
 //!
-//! `libmpv2`의 `RenderContext`로는 화면이 쓰는 GPU를 mpv에 알려줄 수 없어서 libmpv를 직접 부른다.
+//! Calls libmpv directly, because the `RenderContext` of `libmpv2` cannot tell mpv which GPU the
+//! screen uses.
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr::null_mut;
@@ -8,23 +9,23 @@ use std::ptr::null_mut;
 use libmpv2::Mpv;
 use libmpv2_sys as sys;
 
-/// OpenGL 함수의 주소를 찾는 함수.
+/// Looks up the address of an OpenGL function.
 pub type Loader = dyn Fn(&CStr) -> *const c_void + Send + Sync;
 
 type Callback = Box<dyn Fn() + Send>;
 
 pub struct RenderContext {
     context: *mut sys::mpv_render_context,
-    // mpv가 주소로 부르므로 위치가 바뀌지 않게 한 번 더 감싼다.
+    // mpv calls this by address, so it is boxed once more to keep it in place.
     _callback: Box<Callback>,
     #[cfg(target_os = "linux")]
     _gpu: Option<std::fs::File>,
 }
 
 impl RenderContext {
-    /// 지금 켜져 있는 OpenGL 화면에 연결한다. mpv가 새 프레임을 준비하면 `callback`을 부른다.
+    /// Connects to the current OpenGL context. `callback` is called when mpv has a new frame ready.
     ///
-    /// 이후의 모든 함수도 같은 OpenGL 화면이 켜진 채로 불러야 한다.
+    /// The same OpenGL context must also be current for every later call.
     pub fn new(
         mpv: &'static Mpv,
         loader: &Loader,
@@ -85,7 +86,7 @@ impl RenderContext {
         })
     }
 
-    /// 그릴 새 프레임이 있는지 확인한다.
+    /// Checks if there is a new frame to draw.
     pub fn has_new_frame(&self) -> bool {
         let flags = unsafe { sys::mpv_render_context_update(self.context) };
         flags & u64::from(sys::mpv_render_update_flag_MPV_RENDER_UPDATE_FRAME) != 0
@@ -116,7 +117,7 @@ impl RenderContext {
 
 impl Drop for RenderContext {
     fn drop(&mut self) {
-        // 콜백은 mpv 쪽이 모두 정리된 뒤에 해제된다.
+        // The callback is freed after everything on the mpv side is gone.
         unsafe { sys::mpv_render_context_free(self.context) };
     }
 }
@@ -144,9 +145,10 @@ unsafe extern "C" fn on_update(callback: *mut c_void) {
     callback();
 }
 
-/// 화면을 그리는 GPU의 장치 파일.
+/// Device file of the GPU that draws the screen.
 ///
-/// AMD와 Intel에서 디코딩한 장면을 메모리로 복사하지 않고 그리려면 mpv가 이 장치를 알아야 한다.
+/// mpv needs this device to draw decoded frames on AMD and Intel without copying them through
+/// memory.
 #[cfg(target_os = "linux")]
 mod gpu {
     use std::fs::File;
@@ -163,8 +165,8 @@ mod gpu {
     type QueryDisplayAttrib = unsafe extern "C" fn(*mut c_void, i32, *mut isize) -> u32;
     type QueryDeviceString = unsafe extern "C" fn(*mut c_void, i32) -> *const c_char;
 
-    /// NVIDIA에서는 `None`이다. mpv가 NVDEC을 쓰므로 필요 없고, 넘기면 VA-API까지 확인하느라
-    /// 시작이 늦어진다.
+    /// `None` on NVIDIA. mpv uses NVDEC there and does not need it, and checking VA-API as well
+    /// would make the start slower.
     pub fn open(loader: &Loader) -> Option<File> {
         let find = |name: &CStr| Some(loader(name)).filter(|address| !address.is_null());
         let path = unsafe {

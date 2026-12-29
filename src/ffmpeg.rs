@@ -1,10 +1,10 @@
-//! 저장에 쓰는 ffmpeg 프로그램을 찾고, 이 PC에서 쓸 수 있는 인코더를 알아낸다.
+//! Finds the ffmpeg program used for saving, and the encoders that work on this PC.
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-/// 높은 것부터.
+/// Highest first.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Quality {
     High,
@@ -23,24 +23,24 @@ pub const CODECS: [Codec; 3] = [Codec::H264, Codec::H265, Codec::Av1];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Encoder {
-    /// NVIDIA GPU로 인코딩한다.
+    /// Encodes on an NVIDIA GPU.
     Nvidia(Codec),
-    /// CPU로 인코딩한다.
+    /// Encodes on the CPU.
     Cpu(Codec),
 }
 
-/// GPU 인코더를 시험하는 크기. 이 크기를 처리하지 못하는 GPU에서는 CPU를 쓴다.
+/// Size used to test GPU encoders. The CPU is used if the GPU cannot handle this size.
 const GPU_TEST_SIZE: &str = "3840x2160";
 const TEST_SIZE: &str = "640x360";
 
-/// 4K 60fps에서 H.265와 AV1의 5.1 레벨이 허용하는 비트레이트.
+/// The bitrate allowed by level 5.1 of H.265 and AV1 at 4K 60 fps.
 const MAX_4K_BITRATE: u64 = 160_000_000;
 const PIXELS_4K: u64 = 3840 * 2160;
 
 impl Encoder {
-    /// 코덱과 인코더가 달라도 같은 품질이면 화질이 비슷하도록 맞춘 값을 쓴다.
+    /// The values are chosen so that the same quality looks similar with any codec and encoder.
     ///
-    /// `pixels`는 저장할 영상의 픽셀 수다.
+    /// `pixels` is the number of pixels in the saved video.
     pub fn args(self, quality: Quality, pixels: u64) -> Vec<String> {
         let (name, values) = match self {
             Encoder::Nvidia(Codec::H264) => ("h264_nvenc", [26, 30, 34]),
@@ -68,8 +68,8 @@ impl Encoder {
                     "-b:v",
                     "0",
                 ]));
-                // 최대 비트레이트를 정하지 않으면 드라이버가 낮은 상한을 써서, 품질을 높여도
-                // 화질이 좋아지지 않는다.
+                // Without a maximum bitrate, the driver uses a low limit, and raising the quality
+                // does not make the picture better.
                 if codec != Codec::H264 {
                     let max = MAX_4K_BITRATE * pixels.clamp(PIXELS_4K / 8, PIXELS_4K) / PIXELS_4K;
                     let tier = if codec == Codec::H265 { "high" } else { "1" };
@@ -88,13 +88,13 @@ impl Encoder {
             }
         }
         if self.codec() == Codec::H265 {
-            // Apple 기기는 `hvc1`로 표시된 H.265만 재생한다.
+            // Apple devices only play H.265 marked as `hvc1`.
             args.extend(strings(&["-tag:v", "hvc1"]));
         }
         args
     }
 
-    /// 이 크기를 처리할 수 있는지.
+    /// Whether it can handle this size.
     fn supports(self, (width, height): (u32, u32)) -> bool {
         let max = match self {
             Encoder::Nvidia(Codec::H264) => 4096,
@@ -111,20 +111,20 @@ impl Encoder {
     }
 }
 
-/// 쓸 수 있는 ffmpeg.
+/// An ffmpeg that can be used.
 #[derive(Debug, Clone)]
 pub struct Ffmpeg {
     program: PathBuf,
-    /// 쓸 수 있는 인코더. 코덱마다 먼저 쓸 것부터 있다.
+    /// The encoders that work. For each codec, the preferred one comes first.
     encoders: Vec<Encoder>,
     webp: bool,
     gif: bool,
 }
 
 impl Ffmpeg {
-    /// ffmpeg을 찾아 인코더를 하나씩 실제로 실행해 본다. 1초쯤 걸릴 수 있다.
+    /// Finds ffmpeg and tries each encoder. This can take about a second.
     ///
-    /// 앱과 같은 폴더에 있는 것을 먼저 쓴다. 어디에도 없으면 `None`.
+    /// The one in the same folder as the app comes first. `None` if there is none anywhere.
     pub fn find() -> Option<Self> {
         let name = if cfg!(windows) {
             "ffmpeg.exe"
@@ -190,7 +190,7 @@ impl Ffmpeg {
         command(&self.program)
     }
 
-    /// 가로와 세로가 `size`인 영상을 이 코덱으로 저장할 때 쓸 인코더.
+    /// The encoder for saving a video of `size` (width and height) with this codec.
     pub fn encoder(&self, codec: Codec, size: (u32, u32)) -> Option<Encoder> {
         self.encoders
             .iter()
@@ -198,7 +198,8 @@ impl Ffmpeg {
             .find(|encoder| encoder.codec() == codec && encoder.supports(size))
     }
 
-    /// GPU로 저장할 수 있는 코덱인데 영상이 너무 커서 CPU를 쓰는지.
+    /// Whether the video is too large for the GPU, so that the CPU is used for a codec the GPU
+    /// supports.
     pub fn too_large_for_gpu(&self, codec: Codec, size: (u32, u32)) -> bool {
         let gpu = Encoder::Nvidia(codec);
         self.encoders.contains(&gpu) && !gpu.supports(size)
@@ -229,7 +230,7 @@ fn command(program: impl AsRef<OsStr>) -> Command {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        // SVT-AV1은 오류가 아닌 안내도 stderr에 쓴다.
+        // SVT-AV1 also writes messages that are not errors to stderr.
         .env("SVT_LOG", "1");
     #[cfg(windows)]
     {

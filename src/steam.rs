@@ -1,11 +1,11 @@
-//! Steam 설치 위치, 계정별 녹화 영상 폴더, 게임 이름을 찾는다.
+//! Finds the Steam folder, the recordings folder of each account and the names of games.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::vdf::{self, Value};
 
-/// SteamID64와 `userdata` 폴더 이름으로 쓰이는 계정 번호의 차이.
+/// Difference between a SteamID64 and the account number used as a folder name in `userdata`.
 const STEAM_ID_BASE: u64 = 76_561_197_960_265_728;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -13,15 +13,15 @@ pub struct Account {
     pub id: u64,
     pub name: String,
     pub last_used: u64,
-    /// 이 계정이 속한 Steam 설치 폴더.
+    /// The Steam folder this account belongs to.
     pub steam: PathBuf,
-    /// 영상이 있을 수 있는 폴더. 현재 설정된 폴더가 먼저 온다.
+    /// Folders that may have videos. The folder set now comes first.
     pub recording_dirs: Vec<PathBuf>,
-    /// Steam이 내보낸 영상을 저장하는 폴더.
+    /// The folder Steam exports videos to.
     pub export_dir: Option<PathBuf>,
 }
 
-/// 이 PC에 설치된 Steam의 모든 계정을 최근에 쓴 순서로 돌려준다.
+/// Returns every Steam account on this PC, the most recently used first.
 pub fn accounts() -> Vec<Account> {
     let mut accounts: Vec<Account> = installations()
         .iter()
@@ -31,7 +31,7 @@ pub fn accounts() -> Vec<Account> {
     accounts
 }
 
-/// Steam이 켜져 있는지.
+/// Whether Steam is running.
 #[cfg(not(windows))]
 pub fn running() -> bool {
     std::fs::read_dir("/proc").is_ok_and(|processes| {
@@ -42,7 +42,7 @@ pub fn running() -> bool {
     })
 }
 
-/// Steam이 켜져 있는지. 알 수 없으면 켜져 있다고 본다.
+/// Whether Steam is running. If this is unknown, it is taken as running.
 #[cfg(windows)]
 pub fn running() -> bool {
     std::process::Command::new("tasklist")
@@ -53,6 +53,40 @@ pub fn running() -> bool {
                 .to_lowercase()
                 .contains("\"steam.exe\"")
         })
+}
+
+/// The language of Steam's interface, by Steam's own name such as `koreana`.
+#[cfg(windows)]
+pub fn language() -> Option<String> {
+    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Valve\Steam")
+        .and_then(|key| key.get_value::<String, _>("Language"))
+        .ok()
+        .filter(|language| !language.is_empty())
+}
+
+/// The language of Steam's interface, by Steam's own name such as `koreana`.
+#[cfg(not(windows))]
+pub fn language() -> Option<String> {
+    let home = std::env::home_dir()?;
+    [
+        ".steam",
+        ".var/app/com.valvesoftware.Steam/.steam",
+        "snap/steam/common/.steam",
+    ]
+    .iter()
+    .find_map(|dir| language_in(&home.join(dir).join("registry.vdf")))
+}
+
+/// On Linux, Steam keeps in this file what it keeps in the registry on Windows.
+#[cfg(not(windows))]
+fn language_in(registry: &Path) -> Option<String> {
+    let registry = read_vdf(registry)?;
+    let steam = ["HKCU", "Software", "Valve", "Steam"]
+        .iter()
+        .try_fold(&registry, |block, key| block.get(key))?;
+    let language = steam.text("language")?;
+    (!language.is_empty()).then(|| language.to_owned())
 }
 
 fn installations() -> Vec<PathBuf> {
@@ -154,7 +188,7 @@ fn accounts_in(root: &Path) -> Vec<Account> {
         .collect()
 }
 
-/// 설치된 게임의 앱 번호와 이름.
+/// App IDs and names of the installed games.
 pub fn game_names(root: &Path) -> HashMap<String, String> {
     let mut libraries = vec![root.to_owned()];
     if let Some(folders) = read_vdf(&root.join("steamapps/libraryfolders.vdf")) {
@@ -198,6 +232,27 @@ fn read_vdf(path: &Path) -> Option<Value> {
 mod tests {
     use super::*;
     use crate::test_dir;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn reads_language() {
+        let path = test_dir("steam-language").join("registry.vdf");
+        let write = |language: &str| {
+            let text = format!(
+                r#""Registry" {{ "HKLM" {{ }} "HKCU" {{ "Software" {{ "Valve" {{ "Steam" {{
+                    "Rate" "30000" {language}
+                }} }} }} }} }}"#
+            );
+            std::fs::write(&path, text).unwrap();
+        };
+        write(r#""language" "koreana""#);
+        assert_eq!(language_in(&path).as_deref(), Some("koreana"));
+        write(r#""language" """#);
+        assert_eq!(language_in(&path), None);
+        write("");
+        assert_eq!(language_in(&path), None);
+        assert_eq!(language_in(&path.with_file_name("none")), None);
+    }
 
     #[test]
     fn finds_configured_and_default_folders_per_account() {

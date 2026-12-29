@@ -1,22 +1,26 @@
-//! 한 번 더 눌러 확인받는 버튼.
+//! A button that asks for a second press.
 
 use std::time::{Duration, Instant};
 
 use eframe::egui;
 
-/// `Sure?`로 바뀐 뒤 누름을 무시하는 시간. 더블클릭으로 바로 실행되지 않게 한다.
+use crate::text::tr;
+
+/// How long presses are ignored after the button turns into `Sure?`, so that a double-click does
+/// not confirm.
 const CONFIRM_DELAY: Duration = Duration::from_millis(400);
 
-/// 한 번 눌러 확인을 기다리기 시작한 때.
+/// When the first press started waiting for the second.
 #[derive(Default)]
 pub struct Confirm(Option<Instant>);
 
 impl Confirm {
-    /// 한 번 누르면 `Sure?`로 바뀌고, 다시 누르면 `true`를 돌려준다.
-    /// 그사이에 다른 곳이나 키를 누르면 원래 글자로 돌아간다.
+    /// The first press turns the button into `Sure?`, and the second returns `true`.
+    /// Clicking elsewhere or pressing a key in between brings the label back.
     ///
-    /// `needed`가 `false`이면 한 번만 눌러도 `true`를 돌려준다.
-    /// `shortcut`은 이번에 이 버튼의 단축키를 눌렀는지이고, 버튼을 누른 것과 똑같이 다룬다.
+    /// If `needed` is `false`, one press returns `true`.
+    /// `shortcut` is whether the shortcut of this button was just pressed. It counts as a press of
+    /// the button.
     pub fn button(
         &mut self,
         ui: &mut egui::Ui,
@@ -30,7 +34,7 @@ impl Confirm {
             self.0 = None;
         }
         let button = match self.0 {
-            Some(_) => egui::Button::new("Sure?").fill(egui::Color32::from_rgb(160, 45, 45)),
+            Some(_) => egui::Button::new(tr().sure).fill(egui::Color32::from_rgb(160, 45, 45)),
             None => egui::Button::new(label),
         };
         let response = ui.add_enabled(enabled, button.min_size(min_size));

@@ -1,4 +1,4 @@
-//! libmpv 재생기를 egui의 OpenGL 화면에 연결한다.
+//! Connects the libmpv player to egui's OpenGL surface.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -29,10 +29,11 @@ struct Renderer {
     target: Option<Target>,
 }
 
-// 렌더 컨텍스트는 egui의 paint callback과 on_exit에서만 쓰며, 둘 다 UI 스레드에서 실행된다.
+// The render context is only used in egui's paint callback and in on_exit, and both run on the UI
+// thread.
 unsafe impl Send for Renderer {}
 
-/// 작업 스레드가 갱신하고 UI 스레드가 읽는 재생 상태.
+/// Playback state, updated by the worker thread and read by the UI thread.
 #[derive(Default, Clone)]
 struct State {
     loaded: bool,
@@ -44,16 +45,16 @@ struct State {
 }
 
 enum Request {
-    /// 영상의 `session.mpd`.
+    /// `session.mpd` of the video.
     Open(PathBuf),
     Seek(f64),
-    /// 이 시각에 있는 키프레임으로 빠르게 탐색한다.
+    /// Seek quickly to the keyframe at this time.
     SeekKeyframe(f64),
     Pause(bool),
     Mute(bool),
-    /// 영상을 닫고 화면을 비운다.
+    /// Close the video and clear the screen.
     Close,
-    /// 이 시각에 닿으면 영상의 끝처럼 멈춘다. `None`이면 끝까지 재생한다.
+    /// Stop at this time as if the video ended there. `None` plays to the end.
     StopAt(Option<f64>),
     Quit,
 }
@@ -68,56 +69,58 @@ pub struct Player {
     timeline: Option<Arc<Timeline>>,
     steam_markers: Arc<[SteamMarker]>,
     incoming: Receiver<io::Result<(Timeline, Vec<SteamMarker>)>>,
-    /// 열 수 없거나, 열어 둔 사이에 파일이 없어졌는지.
+    /// Whether the video could not be opened, or its files disappeared while it was open.
     unreadable: bool,
-    /// 닫거나 재생할 수 없던 영상의 화면이 드러나지 않게 가리고 있는지.
-    /// 다음 영상의 첫 화면이 나올 때 걷는다.
+    /// Whether the screen is covered, to hide the picture of a video that was closed or could not
+    /// be played. Uncovered when the first frame of the next video is ready.
     hidden: bool,
-    /// 열려 있는 영상. 닫거나 다른 영상을 열면 해제되어, 파일을 지켜보던 스레드가 끝난다.
+    /// The open video. It is dropped when the video is closed or another is opened, which ends the
+    /// thread watching its files.
     opened: Option<Arc<()>>,
     range: Option<Range>,
     in_flight: Option<InFlight>,
     queued: Option<f64>,
 }
 
-/// 구간 재생의 상태.
+/// State of playing a part of the video.
 struct Range {
-    /// 마지막으로 보여줄 프레임.
+    /// The last frame to show.
     end_frame: usize,
-    /// 시작 위치로 탐색을 마치고 재생을 시작했는지.
+    /// Whether the seek to the start has finished and playback has begun.
     started: bool,
 }
 
-/// `frame`은 보여주고 다음 프레임은 보여주지 않는 시각.
+/// A time at which `frame` is shown and the next frame is not.
 fn stop_time(timeline: &Timeline, frame: usize) -> f64 {
     (timeline.time(frame) + timeline.end_time(frame)) / 2.0
 }
 
 struct InFlight {
     target: f64,
-    /// 키프레임 탐색으로 가고 있는지.
+    /// Whether this is a keyframe seek.
     keyframe: bool,
     frames_before: u64,
     restarts_before: u64,
     restarted_at: Option<Instant>,
 }
 
-/// 키프레임 탐색에서 뒤로 더하는 시간(초).
+/// Seconds added when seeking to a keyframe.
 ///
-/// 재생목록에 적은 조각의 길이와 실제 길이가 조금씩 다르고, 소리가 화면보다 최대 약 0.18초
-/// 늦게 시작하는 영상도 있다. 키프레임의 시각을 그대로 쓰면 바로 앞 조각의 키프레임으로 갈 수 있다.
-/// 이 차이보다 크고 키프레임 간격보다 훨씬 작다.
+/// Segment lengths in the playlist differ slightly from the real ones, and in some videos the sound
+/// starts up to about 0.18 seconds after the picture. Seeking to the exact time of a keyframe could
+/// land on the keyframe of the segment before. This is larger than those differences and much
+/// smaller than the time between keyframes.
 const KEYFRAME_MARGIN: f64 = 0.5;
 
-/// 열어 둔 영상의 파일이 남아 있는지 확인하는 간격.
+/// How often to check that the files of the open video still exist.
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 
 const TIME_POS: u64 = 1;
 const PAUSE: u64 = 2;
 const EOF_REACHED: u64 = 3;
 
-/// mpv 코어의 응답을 기다리는 호출은 모두 이 스레드에서 한다.
-/// 렌더링하는 UI 스레드가 코어를 기다리면 서로 멈춘다(mpv/render.h의 "Threading").
+/// All calls that wait for the mpv core are made on this thread. If the UI thread, which renders,
+/// waited for the core, both would hang ("Threading" in mpv/render.h).
 fn run_worker(
     mpv: &'static Mpv,
     requests: Receiver<Request>,
@@ -125,7 +128,8 @@ fn run_worker(
     playlists: PlaylistDir,
     repaint: egui::Context,
 ) {
-    // 재생을 끝까지 할 때 멈추는 시각. Steam에서 자른 클립은 파일의 끝보다 앞이다.
+    // Where to stop when playing to the end. In clips cut in Steam, this is before the end of the
+    // file.
     let mut file_end = "none".to_owned();
     loop {
         for request in requests.try_iter() {
@@ -222,10 +226,11 @@ impl Player {
             init.set_option("hwdec", "auto-safe")?;
             init.set_option("keep-open", "yes")?;
             init.set_option("keep-open-pause", false)?;
-            // 영상과 소리의 시작 시각이 다를 때 위치가 밀리지 않도록 기록된 시각을 그대로 쓴다.
+            // Use the recorded times as they are, so that positions do not shift when the picture
+            // and sound start at different times.
             init.set_option("rebase-start-time", false)?;
             init.set_option("video-timing-offset", "0")?;
-            // 스크립트 기능 없이 빌드한 libmpv에는 이 옵션들이 없다.
+            // libmpv built without scripts does not have these options.
             let _ = init.set_option("load-scripts", false);
             let _ = init.set_option("ytdl", false);
             Ok(())
@@ -277,7 +282,7 @@ impl Player {
         })
     }
 
-    /// 영상을 닫고, 다음 영상을 열 때까지 검은 화면을 보여준다.
+    /// Closes the video and shows a black screen until the next one is opened.
     pub fn close(&mut self) {
         self.reset();
         self.incoming = channel().1;
@@ -285,7 +290,7 @@ impl Player {
         let _ = self.requests.send(Request::Close);
     }
 
-    /// 앞서 연 영상의 상태를 잊는다.
+    /// Forgets the state of the previous video.
     fn reset(&mut self) {
         self.in_flight = None;
         self.queued = None;
@@ -297,7 +302,7 @@ impl Player {
         *self.state.lock().unwrap() = State::default();
     }
 
-    /// 영상을 열고 처음부터 재생한다. `steam`은 Steam이 설치된 폴더다.
+    /// Opens a video and plays it from the start. `steam` is the Steam folder.
     pub fn open(&mut self, manifest: &Path, steam: Option<PathBuf>, ctx: &egui::Context) {
         self.reset();
         let opened = Arc::default();
@@ -326,7 +331,8 @@ impl Player {
                 }
                 Err(error) => return send(Err(error)),
             };
-            // Steam은 백그라운드 녹화 영상을 앞에서부터 지우므로 첫 조각만 확인하면 된다.
+            // Steam deletes background recordings from the beginning, so checking the first segment
+            // is enough.
             while watching.strong_count() > 0 {
                 if !segments[0].is_file() {
                     return send(Err(io::ErrorKind::NotFound.into()));
@@ -336,7 +342,7 @@ impl Player {
         });
     }
 
-    /// 작업 스레드의 상태를 가져오고, 기다리던 다음 동작이 있으면 이어서 한다.
+    /// Takes the state from the worker thread and starts the next action if one is waiting.
     pub fn poll(&mut self) {
         match self.incoming.try_recv() {
             Ok(Ok((timeline, markers))) => {
@@ -379,7 +385,7 @@ impl Player {
         if let Some(target) = self.queued.take() {
             self.start_seek(target);
         } else if keyframe && (self.view.position - target).abs() > 0.001 {
-            // 가까이 있는 다른 키프레임에 멈췄다.
+            // It stopped at another keyframe nearby.
             self.send_seek(target, false);
         }
     }
@@ -403,9 +409,10 @@ impl Player {
         }
     }
 
-    /// 정확한 프레임으로 탐색한다. 앞선 탐색이 끝나지 않았으면 가장 최근 위치만 기억해 둔다.
+    /// Seeks to the exact frame. If the previous seek has not finished, only the latest position is
+    /// remembered.
     ///
-    /// 구간 재생 중이었다면 구간을 잊고, 재생하던 상태는 유지한다.
+    /// If a part was being played, the part is forgotten and playback continues.
     pub fn seek(&mut self, target: f64) {
         if self.range.take().is_some_and(|range| range.started) {
             let _ = self.requests.send(Request::StopAt(None));
@@ -457,7 +464,7 @@ impl Player {
         let _ = self.requests.send(Request::Mute(muted));
     }
 
-    /// `start`부터 `end`까지, 두 프레임을 모두 포함해 재생하고 `end`에서 멈춘다.
+    /// Plays from `start` to `end`, including both frames, and stops at `end`.
     pub fn play_range(&mut self, start: usize, end: usize) {
         let Some(timeline) = self.timeline.clone() else {
             return;
@@ -470,7 +477,7 @@ impl Player {
         });
     }
 
-    /// 재생을 끊지 않고 이어 가다가 `end`에서 멈춘다. 재생 중일 때만 쓴다.
+    /// Continues playing without a break and stops at `end`. Only used during playback.
     pub fn play_on_until(&mut self, end: usize) {
         let Some(timeline) = &self.timeline else {
             return;
@@ -483,12 +490,12 @@ impl Player {
         });
     }
 
-    /// 재생하고 편집할 준비가 끝났을 때만 값이 있다.
+    /// Only has a value once the video is ready to play and edit.
     pub fn timeline(&self) -> Option<Arc<Timeline>> {
         self.timeline.clone().filter(|_| self.view.loaded)
     }
 
-    /// 열려 있는 영상의 Steam 마커. `timeline`에 값이 있을 때만 맞다.
+    /// Steam markers of the open video. Only correct while `timeline` has a value.
     pub fn steam_markers(&self) -> Arc<[SteamMarker]> {
         self.steam_markers.clone()
     }
@@ -505,7 +512,7 @@ impl Player {
         self.view.at_end
     }
 
-    /// 화면에 보여줄 현재 위치. 탐색 중이면 가려는 위치를 돌려준다.
+    /// The current position to show. During a seek, this is the target.
     pub fn position(&self) -> f64 {
         self.queued
             .or(self.in_flight.as_ref().map(|seek| seek.target))
@@ -573,7 +580,8 @@ impl Renderer {
         };
 
         let new_frame = context.has_new_frame();
-        // 가린 동안에도 계속 그려 두어, 걷을 때 앞 영상의 화면이 남아 있지 않게 한다.
+        // Keep drawing while covered, so that nothing of the previous video is left when it is
+        // uncovered.
         if new_frame || resized || hidden {
             if let Err(error) = context.render(target.fbo.0.get() as i32, size) {
                 eprintln!("render: {error}");

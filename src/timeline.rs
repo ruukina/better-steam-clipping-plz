@@ -1,4 +1,4 @@
-//! 영상에 들어 있는 모든 프레임의 시각.
+//! The times of all frames in a video.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -6,20 +6,20 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// 이보다 가까이 붙어 있는 키프레임은 하나로 본다(초).
+/// Keyframes closer together than this count as one (seconds).
 const MIN_KEYFRAME_GAP: f64 = 1.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Timeline {
-    /// 표시 순서로 정렬된 프레임 시각(초). 하나 이상 있다.
+    /// Frame times in seconds, in display order. There is at least one.
     frames: Vec<f64>,
-    /// 키프레임의 프레임 번호.
+    /// Frame numbers of the keyframes.
     keyframes: Vec<usize>,
-    /// 파일에 들어 있는 첫 프레임의 시각. Steam에서 자른 클립이면 `frames`보다 앞선다.
+    /// Time of the first frame in the files. In a clip cut in Steam, this is before `frames`.
     file_start: f64,
 }
 
-/// 조각 파일에서 읽은 프레임.
+/// A frame read from a segment file.
 struct Frame {
     time: f64,
     key: bool,
@@ -60,7 +60,8 @@ impl Timeline {
         })
     }
 
-    /// MP4 초기화 파일과 조각 파일들에서 프레임 시각을 읽는다. `cut`이 있으면 그 구간만 남긴다.
+    /// Reads the frame times from the MP4 initialization file and segment files. With `cut`, only
+    /// that range is kept.
     pub fn read(init: &Path, segments: &[PathBuf], cut: Option<&Range<f64>>) -> io::Result<Self> {
         let track = Track::parse(&std::fs::read(init)?)
             .ok_or_else(|| invalid("unsupported initialization segment"))?;
@@ -98,17 +99,17 @@ impl Timeline {
         self.frames.len() - 1
     }
 
-    /// mpv가 쓰는 시각. 영상에 따라 0에서 시작하지 않을 수 있다.
+    /// The time mpv uses. In some videos it does not start at 0.
     pub fn time(&self, frame: usize) -> f64 {
         self.frames[frame]
     }
 
-    /// 첫 프레임부터 센 시각.
+    /// Time since the first frame.
     pub fn elapsed(&self, frame: usize) -> f64 {
         self.frames[frame] - self.frames[0]
     }
 
-    /// 프레임이 화면에서 사라지는 시각.
+    /// When the frame disappears from the screen.
     pub fn end_time(&self, frame: usize) -> f64 {
         match self.frames.get(frame + 1) {
             Some(next) => *next,
@@ -117,15 +118,15 @@ impl Timeline {
         }
     }
 
-    /// `start`부터 `end`까지, 두 프레임을 모두 포함한 길이.
+    /// Length from `start` to `end`, including both frames.
     pub fn length(&self, start: usize, end: usize) -> f64 {
         self.end_time(end) - self.frames[start]
     }
 
-    /// 영상이 담고 있는 FPS. 1초보다 짧으면 `None`.
+    /// FPS of the video. `None` if it is shorter than 1 second.
     ///
-    /// 프레임 간격이 일정하지 않으므로 1초마다 프레임을 세고, 느린 구간에 끌려 내려가지 않게
-    /// 많은 쪽에서 10%에 있는 값을 쓴다.
+    /// The time between frames varies, so this counts frames in each second and takes the value 10%
+    /// from the top, to avoid being pulled down by slow parts.
     pub fn frame_rate(&self) -> Option<f64> {
         let mut counts = vec![0_u32; self.elapsed(self.last()) as usize];
         for frame in 0..self.frames.len() {
@@ -138,9 +139,9 @@ impl Timeline {
         Some(f64::from(counts[index]))
     }
 
-    /// `frame`에서 `count`번째 뒤의 키프레임. 음수이면 앞의 키프레임이다.
+    /// The keyframe `count` places after `frame`. Negative numbers go back.
     ///
-    /// 키프레임이 모자라면 영상의 처음이나 마지막 프레임.
+    /// If there are not enough keyframes, the first or last frame of the video.
     pub fn keyframe_from(&self, frame: usize, count: isize) -> usize {
         let skip = count.unsigned_abs().saturating_sub(1);
         if count < 0 {
@@ -154,7 +155,7 @@ impl Timeline {
         }
     }
 
-    /// 이 시각에 키프레임이 있는지.
+    /// Whether there is a keyframe at this time.
     pub fn is_keyframe_at(&self, time: f64) -> bool {
         self.keyframes
             .binary_search_by(|key| self.frames[*key].total_cmp(&time))
@@ -176,13 +177,13 @@ impl Timeline {
 
 struct Track {
     timescale: f64,
-    /// 편집 목록이 건너뛰라고 한 앞부분의 길이.
+    /// Length of the beginning that the edit list says to skip.
     media_start: i64,
     default_duration: u32,
     default_flags: u32,
 }
 
-/// 프레임의 속성 가운데, 혼자서는 디코딩할 수 없는 프레임이라는 표시.
+/// The flag for a frame that cannot be decoded on its own.
 const NOT_KEYFRAME: u32 = 0x10000;
 
 impl Track {
@@ -213,7 +214,7 @@ impl Track {
     }
 }
 
-/// 조각 파일에서 영상 데이터는 건너뛰고 프레임 정보(`moof`)만 읽는다.
+/// Reads only the frame information (`moof`) from a segment file and skips the video data.
 fn read_segment(path: &Path, track: &Track, frames: &mut Vec<Frame>) -> io::Result<()> {
     let mut file = File::open(path)?;
     let mut buffer = vec![0; 4096];
@@ -236,7 +237,7 @@ fn read_segment(path: &Path, track: &Track, frames: &mut Vec<Frame>) -> io::Resu
             offset += size;
         }
         if offset == 0 && filled < buffer.len() {
-            // 파일의 끝이거나, 기록이 중간에 끊긴 마지막 조각이다.
+            // The end of the file, or the last segment, which was cut off while being written.
             return Ok(());
         }
         position += offset as u64;
@@ -301,7 +302,7 @@ fn read_fragment(moof: &[u8], track: &Track, frames: &mut Vec<Frame>) -> Option<
                 field(0x200)?;
                 let own_flags = field(0x400)?;
                 let sample_flags = first_flags.take().or(own_flags).unwrap_or(default_flags);
-                // 음수도 나올 수 있는 값이다. 버전 0에서도 실제 값은 이 범위를 넘지 않는다.
+                // This can be negative. Even in version 0, real values do not go beyond this range.
                 let offset = field(0x800)?.unwrap_or(0) as i32;
                 let shown = decode_time + i64::from(offset) - track.media_start;
                 frames.push(Frame {
@@ -326,7 +327,7 @@ fn fill(file: &mut File, buffer: &mut [u8]) -> io::Result<usize> {
     Ok(filled)
 }
 
-/// 상자의 종류, 머리말 크기, 전체 크기.
+/// Type, header size and total size of a box.
 fn box_header(data: &[u8]) -> Option<([u8; 4], usize, usize)> {
     let kind = data.get(4..8)?.try_into().ok()?;
     let (header, size) = match be32(data, 0)? {
@@ -379,7 +380,7 @@ mod tests {
         values.iter().flat_map(|v| v.to_be_bytes()).collect()
     }
 
-    /// 프레임 하나가 든 조각.
+    /// A segment with one frame.
     fn fragment(decode_time: u32, duration: u32, offset: u32, flags: u32) -> Vec<u8> {
         let traf = [
             boxed(b"tfhd", &words(&[0x8, 1, duration])),
@@ -419,7 +420,7 @@ mod tests {
             fragment(20, 10, 15, NOT_KEYFRAME),
         ]
         .concat();
-        // 마지막 조각은 기록이 중간에 끊겼다.
+        // The last segment was cut off while being written.
         let mut second = fragment(1030, 10, 45, 0);
         second.extend(&fragment(1040, 10, 45, 0)[..60]);
         std::fs::write(dir.join("1"), first).unwrap();
@@ -444,7 +445,7 @@ mod tests {
             time: f64::from(i) / 10.0,
             key: keys.contains(&i),
         });
-        // 바로 붙어 있는 31번은 건너뛴다.
+        // Number 31, right next to it, is skipped.
         let timeline = Timeline::from_frames(frames.collect(), None).unwrap();
         assert_eq!(timeline.keyframe_from(2, 1), 30);
         assert_eq!(timeline.keyframe_from(30, 1), 60);

@@ -1,6 +1,6 @@
-//! 영상의 조각 파일을 가리키는 HLS 재생목록을 만든다.
+//! Makes an HLS playlist that points to the segment files of a video.
 //!
-//! `session.mpd`를 mpv로 직접 열면 탐색을 반복할 때 멈춘다.
+//! If mpv opens `session.mpd` directly, it hangs after repeated seeks.
 
 use std::fmt::Write as _;
 use std::io;
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use crate::recording::parse_duration;
 use crate::timeline::Timeline;
 
-/// 영상 트랙의 초기화 파일과 조각 파일들.
+/// The initialization file and segment files of the video track.
 pub fn video_files(manifest: &Path) -> io::Result<(PathBuf, Vec<PathBuf>)> {
     let folder = folder(manifest)?;
     let track = open_tracks(manifest)?
@@ -21,9 +21,9 @@ pub fn video_files(manifest: &Path) -> io::Result<(PathBuf, Vec<PathBuf>)> {
     Ok((folder.join(&track.init), segments.collect()))
 }
 
-/// `start`부터 `end`까지의 영상과 소리가 들어 있는 조각 파일들.
+/// The segment files with the video and sound from `start` to `end`.
 ///
-/// 영상의 `start` 부분이 이미 지워졌으면 오류를 돌려준다.
+/// Returns an error if the video at `start` has already been deleted.
 pub fn files_between(manifest: &Path, start: f64, end: f64) -> io::Result<Vec<PathBuf>> {
     let folder = folder(manifest)?;
     let mut files = Vec::new();
@@ -34,7 +34,7 @@ pub fn files_between(manifest: &Path, start: f64, end: f64) -> io::Result<Vec<Pa
             .iter()
             .map(|name| folder.join(name))
             .collect();
-        // `time`까지 시작한 조각의 수.
+        // Number of segments that start by `time`.
         let started_by = |time: f64| -> io::Result<usize> {
             let (mut low, mut high) = (0, segments.len());
             while low < high {
@@ -57,14 +57,16 @@ pub fn files_between(manifest: &Path, start: f64, end: f64) -> io::Result<Vec<Pa
     Ok(files)
 }
 
-/// 자르지 않은 영상에서도 첫 프레임과 마지막 프레임은 적힌 구간에서 이만큼 벗어난다(초).
-/// 영상 100개에서 앞은 0.01초, 뒤는 0.22초까지였다.
+/// Even in videos that were not cut, the first and last frames are this far outside the written
+/// range (seconds). In 100 videos it was up to 0.01 seconds at the start and 0.22 seconds at the
+/// end.
 const LOOSE_START: f64 = 0.05;
 const LOOSE_END: f64 = 0.4;
 
-/// Steam에서 자른 클립이면 고른 구간을 돌려준다.
+/// The chosen range, if this is a clip cut in Steam.
 ///
-/// Steam은 구간이 걸친 조각을 통째로 복사하고, 고른 구간은 `session.mpd`에 적는다.
+/// Steam copies every segment the range touches as a whole, and writes the chosen range in
+/// `session.mpd`.
 pub fn steam_cut(manifest: &Path) -> io::Result<Option<Range<f64>>> {
     let Some(written) = written_range(&std::fs::read_to_string(manifest)?) else {
         return Ok(None);
@@ -80,12 +82,12 @@ pub fn steam_cut(manifest: &Path) -> io::Result<Option<Range<f64>>> {
 }
 
 fn is_cut(written: &Range<f64>, stored: &Range<f64>) -> bool {
-    // 시각이 서로 맞지 않는 파일이면 적힌 구간을 믿지 않는다.
+    // If the times in the file do not match each other, do not trust the written range.
     let overlaps = written.start < stored.end && stored.start < written.end;
     overlaps && (written.start - stored.start > LOOSE_START || stored.end - written.end > LOOSE_END)
 }
 
-/// `session.mpd`에 적힌 영상의 시작과 끝.
+/// Start and end of the video as written in `session.mpd`.
 fn written_range(manifest: &str) -> Option<Range<f64>> {
     let document = roxmltree::Document::parse(manifest).ok()?;
     let length = document
@@ -95,7 +97,7 @@ fn written_range(manifest: &str) -> Option<Range<f64>> {
     let period = document
         .descendants()
         .find(|node| node.has_tag_name_any_ns("Period"))?;
-    // `PT0.0S`는 0초다.
+    // `PT0.0S` is 0 seconds.
     let start = period
         .attribute("start")
         .and_then(parse_duration)
@@ -103,7 +105,7 @@ fn written_range(manifest: &str) -> Option<Range<f64>> {
     Some(start..start + length)
 }
 
-/// 재생목록을 두는 임시 폴더. 해제될 때 폴더를 지운다.
+/// A temporary folder for the playlist. Dropping this deletes the folder.
 pub struct PlaylistDir(PathBuf);
 
 struct Track {
@@ -114,7 +116,7 @@ struct Track {
 }
 
 impl PlaylistDir {
-    /// `purpose`가 다르면 서로 다른 폴더를 쓴다.
+    /// Each `purpose` has its own folder.
     pub fn create(purpose: &str) -> io::Result<Self> {
         let name = format!("better-steam-clipping-plz-{}-{purpose}", std::process::id());
         let dir = std::env::temp_dir().join(name);
@@ -126,7 +128,7 @@ impl PlaylistDir {
         &self.0
     }
 
-    /// 영상의 재생목록을 쓰고 mpv나 ffmpeg이 열 파일의 위치를 돌려준다.
+    /// Writes the playlist of a video and returns the path of the file for mpv or ffmpeg to open.
     pub fn write(&self, manifest: &Path) -> io::Result<PathBuf> {
         let folder = folder(manifest)?;
         let tracks = open_tracks(manifest)?;
@@ -231,7 +233,7 @@ fn read_tracks(manifest: &str, folder: &Path) -> Option<Vec<Track>> {
     Some(tracks)
 }
 
-/// 이름 규칙의 `$Number$`나 `$Number%05d$` 자리에 번호를 넣는다.
+/// Puts the number in place of `$Number$` or `$Number%05d$` in a name template.
 fn fill_number(template: &str, number: u64) -> Option<String> {
     let (before, rest) = template.split_once("$Number")?;
     let (format, after) = rest.split_once('$')?;

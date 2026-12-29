@@ -1,22 +1,22 @@
-//! 영상 하나의 편집 상태. 위치는 모두 [`Timeline`]의 프레임 번호다.
+//! Editing state of one video. All positions are frame numbers in the [`Timeline`].
 
 use std::sync::Arc;
 
 use crate::timeline::Timeline;
 
-/// 새 클립의 길이(초).
+/// Length of a new clip in seconds.
 const NEW_CLIP_SECONDS: f64 = 30.0;
-/// 영상 하나에 만들 수 있는 클립의 수.
+/// How many clips one video can have.
 pub const MAX_CLIPS: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Marker {
-    /// 현재 위치.
+    /// The current position.
     #[default]
     Playhead,
-    /// 선택된 클립의 시작.
+    /// Start of the selected clip.
     Start,
-    /// 선택된 클립의 끝. 이 프레임까지 클립에 들어간다.
+    /// End of the selected clip. This frame is part of the clip.
     End,
 }
 
@@ -26,12 +26,12 @@ pub struct Clip {
     pub end: usize,
 }
 
-/// 클립을 새로 만들 수 없는 이유.
+/// Why a new clip cannot be made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CannotAdd {
-    /// [`MAX_CLIPS`]개가 다 찼다.
+    /// There are already [`MAX_CLIPS`] clips.
     Full,
-    /// 시작과 끝이 똑같은 클립이 있다.
+    /// There is a clip with the same start and end.
     SameClip,
 }
 
@@ -41,7 +41,7 @@ pub struct Editor {
     selected: Option<usize>,
     focus: Marker,
     playhead: usize,
-    /// 프레임 번호의 기준.
+    /// What the frame numbers refer to.
     timeline: Option<Arc<Timeline>>,
 }
 
@@ -58,9 +58,11 @@ impl Editor {
         self.selected.map(|index| self.clips[index])
     }
 
-    /// 영상을 다시 열어 프레임 번호가 달라졌으면, 같은 시각을 가리키도록 번호를 바꾼다.
+    /// If the frame numbers changed because the video was opened again, updates them to point to
+    /// the same times.
     ///
-    /// 앞부분이 지워진 클립은 남은 만큼으로 줄이고, 전부 지워진 클립은 뺀다.
+    /// Clips that lost their beginning are shortened to what is left, and clips that are gone are
+    /// removed.
     pub fn set_timeline(&mut self, timeline: &Arc<Timeline>) {
         let old = self.timeline.replace(timeline.clone());
         let Some(old) = old.filter(|old| !Arc::ptr_eq(old, timeline)) else {
@@ -79,7 +81,7 @@ impl Editor {
                 self.clips.push(clip);
             }
         }
-        // 선택된 클립이 빠졌으면 `delete_selected`와 같은 규칙으로 고른다.
+        // If the selected clip was removed, select another by the same rule as `delete_selected`.
         let last = self.clips.len().checked_sub(1);
         self.selected = self.selected.and(last).map(|last| selected.min(last));
         if self.selected.is_none() {
@@ -87,12 +89,12 @@ impl Editor {
         }
     }
 
-    /// 영상으로 보여주고 이동 버튼이 움직이는 마커.
+    /// The marker shown in the video and moved by the step buttons.
     pub fn focus(&self) -> Marker {
         self.focus
     }
 
-    /// 마커의 위치. 선택된 클립이 없으면 시작과 끝은 없다.
+    /// Position of a marker. Without a selected clip there is no start or end.
     pub fn frame(&self, marker: Marker) -> Option<usize> {
         match marker {
             Marker::Playhead => Some(self.playhead),
@@ -111,7 +113,7 @@ impl Editor {
         }
     }
 
-    /// 마커를 옮기고 포커스를 준다. 시작과 끝은 서로를 넘지 못한다.
+    /// Moves a marker and gives it the focus. The start and end cannot pass each other.
     pub fn move_marker(&mut self, marker: Marker, frame: usize, timeline: &Timeline) {
         let frame = frame.min(timeline.last());
         match (marker, self.selected) {
@@ -129,9 +131,10 @@ impl Editor {
         self.focus = marker;
     }
 
-    /// 현재 위치를 중심으로 만들 클립. 만들 수 없으면 그 이유를 돌려준다.
+    /// The clip to make around the playhead, or the reason it cannot be made.
     ///
-    /// 영상의 처음이나 끝에 닿으면 반대쪽으로 늘려 길이를 유지한다. 영상이 더 짧으면 전체를 쓴다.
+    /// At the beginning or end of the video, it extends to the other side to keep its length. If
+    /// the video is shorter, it takes all of it.
     pub fn new_clip(&self, timeline: &Timeline) -> Result<Clip, CannotAdd> {
         if self.clips.len() >= MAX_CLIPS {
             return Err(CannotAdd::Full);
@@ -151,7 +154,7 @@ impl Editor {
         Ok(clip)
     }
 
-    /// 만들 수 있으면 새 클립을 만들고 현재 위치 마커에 포커스를 준다.
+    /// Makes a new clip if possible and gives the playhead the focus.
     pub fn add_clip(&mut self, timeline: &Timeline) {
         if let Ok(clip) = self.new_clip(timeline) {
             self.clips.push(clip);
@@ -160,14 +163,14 @@ impl Editor {
         }
     }
 
-    /// 클립을 고른다. 시작이나 끝에 있던 포커스는 새로 고른 클립으로 옮겨간다.
+    /// Selects a clip. If the start or end had the focus, it moves to the new clip.
     pub fn select(&mut self, index: usize) {
         if index < self.clips.len() {
             self.selected = Some(index);
         }
     }
 
-    /// 선택된 클립을 지우고 다음 클립을, 마지막 클립이었으면 그 앞의 클립을 고른다.
+    /// Deletes the selected clip and selects the next one, or the previous one if it was the last.
     pub fn delete_selected(&mut self) {
         if let Some(index) = self.selected {
             self.clips.remove(index);
@@ -176,7 +179,7 @@ impl Editor {
         }
     }
 
-    /// 이 프레임이 들어 있는 클립. 선택된 클립을 먼저 찾는다.
+    /// The clip that contains this frame. The selected clip comes first.
     pub fn clip_at(&self, frame: usize) -> Option<usize> {
         let contains = |clip: &Clip| (clip.start..=clip.end).contains(&frame);
         self.selected
@@ -189,7 +192,7 @@ impl Editor {
 mod tests {
     use super::*;
 
-    /// 초당 10프레임.
+    /// 10 frames per second.
     fn timeline(seconds: usize) -> Timeline {
         Timeline::new((0..=seconds * 10).map(|i| i as f64 / 10.0).collect()).unwrap()
     }
@@ -315,7 +318,7 @@ mod tests {
         let whole = Arc::new(timeline(100));
         let clip = |start, end| Clip { start, end };
         let clips = vec![clip(0, 100), clip(150, 400), clip(500, 600)];
-        // 20초보다 앞이 지워졌다.
+        // Everything before 20 seconds is gone.
         let rest = Timeline::new((200..=1000).map(|i| i as f64 / 10.0).collect());
         let rest = Arc::new(rest.unwrap());
         for (before, after) in [(0, 0), (1, 0), (2, 1)] {

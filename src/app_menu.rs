@@ -1,11 +1,13 @@
-//! Linux 데스크톱의 앱 목록에 이 앱을 넣고 뺀다.
+//! Adds this app to the app menu of a Linux desktop and removes it.
 //!
-//! 파일의 이름과 위치가 항상 같아서, 앱을 옮긴 뒤 다시 넣으면 덮어쓰고 어디에 있는
-//! 앱으로든 뺄 수 있다.
+//! The files always have the same names and places. Adding the app again after moving it overwrites
+//! them, and a copy of the app in any folder can remove them.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+
+use crate::text::{self, tr};
 
 const ID: &str = env!("CARGO_PKG_NAME");
 
@@ -17,13 +19,12 @@ macro_rules! icons {
 const ICONS: [(u32, &[u8]); 8] = icons!(16 24 32 48 64 128 256 512);
 
 pub fn add() -> Result<(), String> {
-    let exe = std::env::current_exe()
-        .map_err(|error| format!("Cannot find the path of this app: {error}"))?;
+    let exe = std::env::current_exe().map_err(|error| (tr().cannot_find_app)(&error))?;
     let name = crate::NAME;
     if add_to(&data_dir()?, &exe)? {
-        println!("'{name}' was already in the app menu. Updated it.");
+        println!("{}", (tr().menu.updated)(name));
     } else {
-        println!("Added '{name}' to the app menu.");
+        println!("{}", (tr().menu.added)(name));
     }
     Ok(())
 }
@@ -31,20 +32,20 @@ pub fn add() -> Result<(), String> {
 pub fn remove() -> Result<(), String> {
     let name = crate::NAME;
     if remove_from(&data_dir()?)? {
-        println!("Removed '{name}' from the app menu.");
+        println!("{}", (tr().menu.removed)(name));
     } else {
-        println!("'{name}' is not in the app menu.");
+        println!("{}", (tr().menu.absent)(name));
     }
     Ok(())
 }
 
 fn data_dir() -> Result<PathBuf, String> {
-    // 절대 경로가 아닌 값은 무시하도록 규격에 정해져 있다.
+    // The specification says to ignore values that are not absolute paths.
     std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| Some(std::env::home_dir()?.join(".local/share")))
-        .ok_or_else(|| "Cannot find your home folder.".to_owned())
+        .ok_or_else(|| tr().menu.home_not_found.to_owned())
 }
 
 fn entry_path(data: &Path) -> PathBuf {
@@ -55,9 +56,9 @@ fn icon_path(data: &Path, size: u32) -> PathBuf {
     data.join(format!("icons/hicolor/{size}x{size}/apps/{ID}.png"))
 }
 
-/// 이미 있던 것을 덮어썼으면 `true`.
+/// `true` if it replaced an existing entry.
 fn add_to(data: &Path, exe: &Path) -> Result<bool, String> {
-    let entry = entry(exe).ok_or("The app menu cannot use the path of this app.")?;
+    let entry = entry(exe).ok_or(tr().menu.cannot_use_path)?;
     for (size, png) in ICONS {
         write(&icon_path(data, size), png)?;
     }
@@ -68,7 +69,7 @@ fn add_to(data: &Path, exe: &Path) -> Result<bool, String> {
     Ok(existed)
 }
 
-/// 지운 것이 있으면 `true`.
+/// `true` if anything was deleted.
 fn remove_from(data: &Path) -> Result<bool, String> {
     let icons = ICONS.map(|(size, _)| icon_path(data, size));
     let mut removed = false;
@@ -76,7 +77,7 @@ fn remove_from(data: &Path) -> Result<bool, String> {
         match std::fs::remove_file(&path) {
             Ok(()) => removed = true,
             Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("Cannot delete {}: {error}", path.display())),
+            Err(error) => return Err((tr().cannot_delete)(&path, &error)),
         }
     }
     if removed {
@@ -88,22 +89,28 @@ fn remove_from(data: &Path) -> Result<bool, String> {
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::create_dir_all(path.parent().unwrap_or(path))
         .and_then(|()| std::fs::write(path, bytes))
-        .map_err(|error| format!("Cannot write {}: {error}", path.display()))
+        .map_err(|error| (tr().cannot_write)(path, &error))
 }
 
-/// 데스크톱은 이 폴더의 시각이 바뀌어야 아이콘을 다시 찾는다.
+/// Desktops look for icons again only when the time of this folder changes.
 fn refresh_icons(data: &Path) {
     let _ = std::fs::File::open(data.join("icons/hicolor"))
         .and_then(|dir| dir.set_modified(SystemTime::now()));
 }
 
-/// `.desktop` 파일의 내용. 적을 수 없는 경로면 `None`.
+/// Content of the `.desktop` file. `None` if the path cannot be written in it.
 fn entry(exe: &Path) -> Option<String> {
+    let comments: String = text::app_comments()
+        .map(|(language, comment)| match language {
+            "en" => format!("Comment={comment}\n"),
+            _ => format!("Comment[{language}]={comment}\n"),
+        })
+        .collect();
     Some(format!(
         "[Desktop Entry]\n\
          Type=Application\n\
          Name={}\n\
-         Comment=Cut and save clips from Steam game recordings\n\
+         {comments}\
          Exec={}\n\
          Icon={ID}\n\
          StartupWMClass={ID}\n\
@@ -113,7 +120,8 @@ fn entry(exe: &Path) -> Option<String> {
     ))
 }
 
-/// `Exec`에 적는 경로. 따옴표 안의 특수 문자와 `.desktop` 파일의 `\`를 차례로 처리한다.
+/// The path for `Exec`. Escapes special characters inside the quotes, and then `\` for the
+/// `.desktop` file.
 fn quoted(path: &str) -> Option<String> {
     let mut text = String::from("\"");
     for letter in path.chars() {

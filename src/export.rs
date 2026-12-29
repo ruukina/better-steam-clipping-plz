@@ -1,4 +1,4 @@
-//! 클립을 잘라 파일로 저장한다.
+//! Cuts clips and saves them to files.
 
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -10,19 +10,20 @@ use eframe::egui;
 
 use crate::ffmpeg::{Encoder, Ffmpeg, Quality, strings};
 use crate::playlist::{self, PlaylistDir};
+use crate::text::tr;
 
-/// 자를 구간. 시각은 영상에 적힌 그대로다.
+/// The part to cut. Times are as written in the video.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Span {
-    /// 파일에 들어 있는 첫 프레임이 나오는 시각.
+    /// Time of the first frame in the files.
     pub recording_start: f64,
-    /// 클립의 첫 프레임이 나오는 시각.
+    /// Time of the first frame of the clip.
     pub start: f64,
-    /// 마지막 프레임이 사라질 때까지의 길이.
+    /// Length until the last frame disappears.
     pub length: f64,
 }
 
-/// 가로세로 비율은 원본과 같다.
+/// The aspect ratio stays the same as the source.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Size {
     Original,
@@ -36,37 +37,37 @@ pub enum Kind {
         encoder: Encoder,
         quality: Quality,
         sound: bool,
-        /// 저장할 영상의 픽셀 수.
+        /// Number of pixels in the saved video.
         pixels: u64,
     },
     WebP(Quality),
     Gif,
 }
 
-/// 만들 파일 하나.
+/// One file to make.
 #[derive(Debug, Clone)]
 pub struct Output {
     pub path: PathBuf,
-    /// 같은 이름의 파일이 있으면 바꿔도 되는지.
+    /// Whether a file with the same name may be replaced.
     pub replace: bool,
     pub span: Span,
     pub kind: Kind,
     pub size: Size,
-    /// `None`이면 영상의 모든 프레임을 원래 시각 그대로 저장한다.
+    /// With `None`, every frame of the video is saved at its original time.
     pub frame_rate: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Status {
     Waiting,
-    /// 0부터 1까지의 진행률.
+    /// Progress from 0 to 1.
     Running(f32),
     Done,
     Failed(String),
     Canceled,
 }
 
-/// 여러 파일을 차례로 저장하는 작업. 해제하면 취소한다.
+/// Saves several files one after another. Dropping it cancels the work.
 pub struct Export {
     shared: Arc<Shared>,
     worker: Option<JoinHandle<()>>,
@@ -119,12 +120,12 @@ impl Export {
         }
     }
 
-    /// `outputs`와 같은 순서의 상태.
+    /// Statuses in the same order as `outputs`.
     pub fn statuses(&self) -> Vec<Status> {
         self.shared.lock().statuses.clone()
     }
 
-    /// 만들던 파일은 지우고, 이미 완성한 파일은 남긴다.
+    /// Deletes the unfinished file and keeps the finished ones.
     pub fn cancel(&self) {
         let mut state = self.shared.lock();
         state.canceled = true;
@@ -143,9 +144,6 @@ impl Drop for Export {
     }
 }
 
-/// 저장할 구간의 영상 파일이 없어졌을 때 보여주는 이유.
-const FILES_MISSING: &str = "Video files not found.";
-
 enum Stop {
     Canceled,
     Failed(String),
@@ -158,12 +156,12 @@ impl From<io::Error> for Stop {
 }
 
 fn save_all(ffmpeg: &Ffmpeg, manifest: &Path, outputs: &[Output], shared: &Shared) {
-    // 재생 중인 영상의 재생목록과 겹치지 않도록 따로 만든다.
+    // Kept apart from the playlist of the video being played.
     let source = PlaylistDir::create("save").and_then(|dir| {
         let playlist = dir.write(manifest)?;
         Ok((dir, playlist))
     });
-    // Steam이 저장하는 동안에도 파일을 지울 수 있으므로, 필요한 파일을 미리 알아 둔다.
+    // Steam can delete files even while saving, so find out beforehand which ones are needed.
     let needed: Vec<Vec<PathBuf>> = outputs
         .iter()
         .map(|Output { span, .. }| {
@@ -175,7 +173,7 @@ fn save_all(ffmpeg: &Ffmpeg, manifest: &Path, outputs: &[Output], shared: &Share
         let missing = || needed.is_empty() || !needed.iter().all(|path| path.is_file());
         let result = match &source {
             _ if shared.lock().canceled => Err(Stop::Canceled),
-            _ if missing() => Err(Stop::Failed(FILES_MISSING.to_owned())),
+            _ if missing() => Err(Stop::Failed(tr().video_files_not_found.to_owned())),
             Ok((dir, playlist)) => {
                 shared.set(index, Status::Running(0.0));
                 save(
@@ -188,9 +186,9 @@ fn save_all(ffmpeg: &Ffmpeg, manifest: &Path, outputs: &[Output], shared: &Share
                             shared.set(index, Status::Running(from + (to - from) * done));
                         });
                         match result {
-                            // ffmpeg은 없어진 조각을 건너뛰고 성공했다고 알린다.
+                            // ffmpeg skips missing segments and still reports success.
                             Ok(()) | Err(Stop::Failed(_)) if missing() => {
-                                Err(Stop::Failed(FILES_MISSING.to_owned()))
+                                Err(Stop::Failed(tr().video_files_not_found.to_owned()))
                             }
                             result => result,
                         }
@@ -210,9 +208,9 @@ fn save_all(ffmpeg: &Ffmpeg, manifest: &Path, outputs: &[Output], shared: &Share
     }
 }
 
-/// 옆에 임시 파일로 만들고, 완성된 뒤에만 원래 이름으로 바꾼다.
+/// Writes to a temporary file beside the target and renames it only when it is complete.
 ///
-/// `run`은 명령을 실행하고, 진행률이 파일 전체에서 차지하는 구간을 함께 받는다.
+/// `run` runs a command. It is also given the part of the whole progress that the command covers.
 fn save(
     ffmpeg: &Ffmpeg,
     playlist: &Path,
@@ -222,14 +220,14 @@ fn save(
 ) -> Result<(), Stop> {
     let check = || {
         if !output.replace && output.path.exists() {
-            Err(Stop::Failed("File already exists.".to_owned()))
+            Err(Stop::Failed(tr().file_exists.to_owned()))
         } else {
             Ok(())
         }
     };
     check()?;
     if !output.path.parent().is_some_and(Path::is_dir) {
-        return Err(Stop::Failed("Folder not found.".to_owned()));
+        return Err(Stop::Failed(tr().folder_not_found.to_owned()));
     }
 
     let mut name = output.path.clone().into_os_string();
@@ -238,12 +236,13 @@ fn save(
     let convert = || {
         let mut from = 0.0;
         if output.kind == Kind::Gif {
-            // 한 번에 만들면 모든 프레임을 메모리에 쌓아 두므로, 색상표를 먼저 만든다.
+            // Doing this in one step would keep every frame in memory, so make the palette first.
             from = 0.4;
             let mut command = ffmpeg.command();
             command.args(input_args(&output.span)).arg(playlist);
             command.args(palette_args(output)).arg(palette);
-            // 색상표는 끝에 한 번 나오므로, 진행률은 버리는 출력으로 센다.
+            // The palette comes out once at the end, so progress is counted on an output that is
+            // thrown away.
             command.args(["-map", "[frames]", "-f", "null", "-"]);
             run(&mut command, 0.0, from)?;
         }
@@ -264,7 +263,7 @@ fn save(
     result
 }
 
-/// 끝날 때까지 기다리면서 진행률을 알린다.
+/// Waits until the end and reports progress.
 fn run(
     command: &mut std::process::Command,
     length: f64,
@@ -284,7 +283,7 @@ fn run(
         state.ffmpeg = Some(child);
         pipes
     };
-    // 한쪽 파이프가 가득 차서 ffmpeg이 멈추지 않도록 동시에 읽는다.
+    // Read both at the same time, so that ffmpeg does not stop because one pipe is full.
     let errors = std::thread::spawn(move || {
         let mut text = Vec::new();
         if let Some(stderr) = &mut stderr {
@@ -313,29 +312,31 @@ fn run(
     }
 }
 
-/// ffmpeg이 처음 알린 오류. 뒤의 오류는 대부분 처음 오류 때문에 생긴다.
+/// The first error from ffmpeg. Most later errors are caused by the first.
 fn error_message(errors: &str) -> String {
     let line = errors.lines().find(|line| !line.trim().is_empty());
     let line = line.unwrap_or("ffmpeg stopped.");
-    // 앞에는 `[mp4 @ 0x5578d8b67440]`처럼 ffmpeg 내부의 위치가 붙는다.
+    // ffmpeg puts an internal address in front, like `[mp4 @ 0x5578d8b67440]`.
     match line.split_once("] ") {
         Some((place, message)) if place.starts_with('[') => message.to_owned(),
         _ => line.to_owned(),
     }
 }
 
-/// `-progress`가 알려주는 줄에서 지금까지 처리한 길이를 읽는다.
+/// Reads how much has been processed from a line of `-progress`.
 fn progress_seconds(line: &str) -> Option<f64> {
     let microseconds: f64 = line.strip_prefix("out_time_us=")?.trim().parse().ok()?;
     Some(microseconds / 1e6)
 }
 
-/// 프레임 시각을 비교할 때의 여유(초). 시각을 반올림한 오차보다 크고 프레임 간격보다 작다.
+/// Tolerance in seconds when comparing frame times. Larger than rounding errors and smaller than
+/// the time between frames.
 const TOLERANCE: f64 = 0.0005;
-/// 클립 앞의 키프레임부터 읽도록 앞당기는 시간. 키프레임은 약 3초마다 있다.
+/// How much earlier to start reading, to include the keyframe before the clip. There is one about
+/// every 3 seconds.
 const LEAD_SECONDS: f64 = 6.0;
 
-/// 재생목록 바로 앞까지의 인자. 클립의 첫 프레임이 0초가 되게 한다.
+/// The arguments up to the playlist. The first frame of the clip becomes 0 seconds.
 fn input_args(span: &Span) -> Vec<String> {
     let seek = (span.start - LEAD_SECONDS).max(span.recording_start);
     let mut args = strings(&[
@@ -358,7 +359,7 @@ fn input_args(span: &Span) -> Vec<String> {
     args
 }
 
-/// 클립의 프레임만 남기고 FPS와 크기를 바꾸는 필터.
+/// Filters that keep only the frames of the clip and change the FPS and size.
 fn video_filter(output: &Output) -> String {
     let mut filter = format!(
         "[0:v:0]trim=start=0:end={:.6},setpts=PTS-STARTPTS",
@@ -372,7 +373,8 @@ fn video_filter(output: &Output) -> String {
         Size::Width(width) => Some(format!("{width}:-1")),
         Size::Height(height) => Some(format!("-2:{height}")),
     };
-    // WebP는 색 정보를 담지 않고 항상 BT.601로 해석되므로, 색이 달라지지 않게 변환한다.
+    // WebP has no color information and is always read as BT.601, so convert to keep the colors the
+    // same.
     let color = match output.kind {
         Kind::WebP(_) => "out_color_matrix=bt601:out_range=tv",
         _ => "",
@@ -391,7 +393,7 @@ fn video_filter(output: &Output) -> String {
     filter
 }
 
-/// GIF의 색상표를 만드는 인자. `[frames]`에는 진행률을 세는 데 쓸 프레임이 나온다.
+/// Arguments that make the palette of a GIF. `[frames]` gives the frames used to count progress.
 fn palette_args(output: &Output) -> Vec<String> {
     let filter = format!(
         "{},split[colors][frames];[colors]palettegen[palette]",
@@ -468,7 +470,7 @@ fn output_args(output: &Output) -> Vec<String> {
         }
         Kind::Gif => args.extend(strings(&["-c:v", "gif", "-loop", "0", "-f", "gif"])),
     }
-    // 복사하는 소리도 클립의 처음과 끝에서 자른다.
+    // Copied sound is also cut at the start and end of the clip.
     args.extend(strings(&["-ss", "0", "-t"]));
     args.push(format!("{:.6}", output.span.length));
     args

@@ -1,7 +1,7 @@
-//! Steam이 비 Steam 게임을 적어 두는 `shortcuts.vdf`를 읽고 고친다.
+//! Reads and changes `shortcuts.vdf`, where Steam keeps non-Steam games.
 //!
-//! 바이너리 VDF다. 항목마다 종류 1바이트, NUL로 끝나는 이름, 값이 이어지고,
-//! 블록은 `END`로 끝난다. 다른 게임의 항목은 바이트 그대로 남겨 둔다.
+//! This is a binary VDF. Each item is one byte for the type, a name ending with NUL and a value. A
+//! block ends with `END`. The entries of other games are kept byte for byte.
 
 use std::ops::Range;
 
@@ -10,10 +10,10 @@ const TEXT: u8 = 1;
 const INT: u8 = 2;
 const END: u8 = 8;
 
-/// 비 Steam 게임이 없을 때의 내용.
+/// The content without any non-Steam games.
 const EMPTY: &[u8] = b"\0shortcuts\0\x08\x08";
 
-/// 등록할 앱.
+/// The app to register.
 pub struct App<'a> {
     pub name: &'a str,
     pub exe: &'a str,
@@ -23,14 +23,14 @@ pub struct App<'a> {
 
 #[derive(Debug, PartialEq)]
 pub enum Change {
-    /// 새로 추가했다. 표지 파일의 이름에 쓰는 앱 번호가 들어 있다.
+    /// Newly added. Holds the app ID used in the names of the artwork files.
     Added(u32, Vec<u8>),
-    /// 옮긴 앱의 경로를 고쳤다.
+    /// Updated the path of an app that was moved.
     Moved(Vec<u8>),
     Present,
 }
 
-/// `file`에 `app`을 등록한 내용을 만든다. 읽을 수 없는 파일이면 `None`.
+/// Makes the content of `file` with `app` registered. `None` if the file cannot be read.
 pub fn register(file: Option<&[u8]>, app: &App) -> Option<Change> {
     let file = file.unwrap_or(EMPTY);
     let shortcuts = read(file)?;
@@ -47,7 +47,7 @@ pub fn register(file: Option<&[u8]>, app: &App) -> Option<Change> {
                 app.start_dir.to_owned(),
             ),
         ];
-        // 앞의 것을 고쳐도 뒤의 위치가 밀리지 않도록 뒤에서부터 고친다.
+        // Change from the back, so that earlier changes do not shift later positions.
         edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
         let mut bytes = file.to_vec();
         for (range, text) in edits {
@@ -72,7 +72,8 @@ pub fn register(file: Option<&[u8]>, app: &App) -> Option<Change> {
     Some(Change::Added(id, bytes))
 }
 
-/// 이름이나 경로가 이 앱과 같은 항목을 뺀 내용과, 뺀 앱 번호들. 읽을 수 없는 파일이면 `None`.
+/// The content without the entries that have the name or path of this app, and their app IDs.
+/// `None` if the file cannot be read.
 pub fn remove(file: Option<&[u8]>, name: &str, exe: &str) -> Option<(Vec<u32>, Vec<u8>)> {
     let file = file.unwrap_or(EMPTY);
     let shortcuts = read(file)?;
@@ -83,7 +84,7 @@ pub fn remove(file: Option<&[u8]>, name: &str, exe: &str) -> Option<(Vec<u32>, V
         .map(|item| item.int(file, "appid").unwrap_or_default())
         .collect();
 
-    // 항목의 이름은 0부터 이어지는 번호라서, 빈 번호가 없도록 다시 매긴다.
+    // Entries are named with numbers counting up from 0, so number them again to leave no gaps.
     let mut bytes = file[..shortcuts.start].to_vec();
     for (index, item) in others.iter().enumerate() {
         bytes.push(BLOCK);
@@ -97,15 +98,15 @@ pub fn remove(file: Option<&[u8]>, name: &str, exe: &str) -> Option<(Vec<u32>, V
 
 struct Shortcuts {
     items: Vec<Item>,
-    /// 첫 항목의 위치.
+    /// Position of the first entry.
     start: usize,
-    /// 목록을 닫는 바이트의 위치.
+    /// Position of the byte that closes the list.
     end: usize,
 }
 
 struct Item {
     key: String,
-    /// 이름 다음부터 항목을 닫는 바이트까지.
+    /// From after the name to the byte that closes the entry.
     body: Range<usize>,
     fields: Vec<Field>,
 }
@@ -113,12 +114,12 @@ struct Item {
 struct Field {
     kind: u8,
     key: String,
-    /// 값의 위치. 문자열은 끝의 NUL을 뺀 부분이다.
+    /// Position of the value. For a string, this is without the NUL at the end.
     value: Range<usize>,
 }
 
 impl Item {
-    /// Steam의 버전에 따라 이름의 대소문자가 다르다.
+    /// Upper and lower case in names depends on the version of Steam.
     fn field(&self, key: &str) -> Option<&Field> {
         (self.fields.iter()).find(|field| field.key.eq_ignore_ascii_case(key))
     }
@@ -165,7 +166,7 @@ fn read(file: &[u8]) -> Option<Shortcuts> {
     })
 }
 
-/// `at`에서 시작하는 블록의 내용과, 블록이 끝난 다음 위치.
+/// Content of the block starting at `at`, and the position after its end.
 fn read_block(file: &[u8], mut at: usize) -> Option<(Vec<Field>, usize)> {
     let mut fields = Vec::new();
     loop {
@@ -180,9 +181,9 @@ fn read_block(file: &[u8], mut at: usize) -> Option<(Vec<Field>, usize)> {
         let (end, next) = match kind {
             BLOCK => read_block(file, start).map(|(_, end)| (end, end))?,
             TEXT => text_end(file, start).map(|end| (end, end + 1))?,
-            // 4바이트 정수, 실수, 포인터, 색.
+            // 4-byte integer, float, pointer and color.
             INT | 3 | 4 | 6 => (start + 4, start + 4),
-            // 8바이트 정수.
+            // 8-byte integers.
             7 | 10 => (start + 8, start + 8),
             _ => return None,
         };
@@ -200,7 +201,7 @@ fn text_end(file: &[u8], at: usize) -> Option<usize> {
     Some(at + file.get(at..)?.iter().position(|&byte| byte == 0)?)
 }
 
-/// Steam이 쓰는 것과 같은 필드를 같은 순서로 적는다.
+/// Writes the same fields in the same order as Steam.
 fn entry(index: u32, id: u32, app: &App) -> Vec<u8> {
     let mut bytes = Vec::new();
     let mut put = |kind: u8, key: &str, value: &[u8]| {
@@ -234,7 +235,7 @@ fn entry(index: u32, id: u32, app: &App) -> Vec<u8> {
     bytes
 }
 
-/// 빈칸이 있는 경로도 실행되려면 따옴표가 필요하다.
+/// Quotes are needed to run a path with spaces.
 fn quoted(path: &str) -> String {
     format!("\"{path}\"")
 }
@@ -267,7 +268,7 @@ mod tests {
         icon: "/icon.png",
     };
 
-    /// 모르는 필드가 있는 게임 하나를 담은 파일.
+    /// A file with one game that has unknown fields.
     fn other_game() -> Vec<u8> {
         let mut file = b"\0shortcuts\0\0".to_vec();
         file.extend(b"4\0\x02appid\0\x01\0\0\x80\x01appname\0Other\0\x01exe\0\"/other\"\0");
@@ -326,7 +327,7 @@ mod tests {
         let shortcuts = read(&after).unwrap();
         assert_eq!(shortcuts.items.len(), 2);
         assert_eq!(shortcuts.items[1].int(&after, "appid"), Some(id));
-        // 처음부터 새 위치로 등록한 것과 앱 번호만 다르다.
+        // Only the app ID differs from registering it at the new place from the start.
         let (new_id, mut expected) = added(register(Some(&other_game()), &APP));
         let at = (expected.windows(4))
             .position(|bytes| bytes == new_id.to_le_bytes())
@@ -337,7 +338,7 @@ mod tests {
 
     #[test]
     fn removes_only_this_app() {
-        // 이름의 번호가 0부터 시작하면 다른 게임은 한 바이트도 바뀌지 않는다.
+        // If the numbers start at 0, not a single byte of the other games changes.
         let mut others = other_game();
         others[12] = b'0';
         let (id, both) = added(register(Some(&others), &APP));
@@ -381,7 +382,7 @@ mod tests {
     #[test]
     fn does_not_reuse_an_app_id() {
         let (id, bytes) = added(register(None, &APP));
-        // 같은 번호를 이미 다른 게임이 쓰고 있는 경우.
+        // When another game already uses the same number.
         let mut taken = bytes.clone();
         for text in [&b"My App"[..], b"/new place/app"] {
             let at = taken.windows(text.len()).position(|b| b == text).unwrap();

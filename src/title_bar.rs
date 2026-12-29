@@ -1,8 +1,8 @@
-//! 앱이 직접 그리는 제목 표시줄과, 운영체제의 테두리를 대신하는 크기 조절.
+//! The title bar drawn by the app, and resizing in place of the system's window border.
 
 use eframe::egui::{self, ResizeDirection, ViewportCommand};
 
-/// 일반 창에서 제목 표시줄의 높이.
+/// Height of the title bar in a normal window.
 pub const HEIGHT: f32 = WINDOW.height;
 
 struct Size {
@@ -18,7 +18,7 @@ const WINDOW: Size = Size {
     text: 13.0,
     icon: 10.0,
 };
-/// 전체 화면은 크게 확대되고, 창을 옮기거나 크기를 조절할 자리도 필요 없다.
+/// Full screen is zoomed a lot, and needs no room for moving or resizing the window.
 const FULLSCREEN: Size = Size {
     height: 14.0,
     button_width: 28.0,
@@ -26,11 +26,12 @@ const FULLSCREEN: Size = Size {
     icon: 7.0,
 };
 
-/// 아래에 있는 목록보다 밝고 영상의 검은색과도 달라, 어디까지가 표시줄인지 보인다.
+/// Lighter than the list below and different from the black of the video, so that the edge of the
+/// bar is visible.
 const FILL: egui::Color32 = egui::Color32::from_gray(45);
-/// 창 가장자리에서 크기를 조절할 수 있는 폭.
+/// Width of the window edge that can be dragged to resize.
 const EDGE: f32 = 5.0;
-/// 두 방향으로 함께 조절되는 모서리의 폭.
+/// Width of the corners, which resize in two directions.
 const CORNER: f32 = 14.0;
 
 const CLOSE_HOVER: egui::Color32 = egui::Color32::from_rgb(196, 43, 28);
@@ -43,7 +44,8 @@ enum Button {
     Close,
 }
 
-/// 맨 위에 제목 표시줄을 그린다. 저장 창이 떠 있어도 쓸 수 있도록 가장 위의 층에 둔다.
+/// Draws the title bar at the top. It is on the topmost layer, to stay usable while the save dialog
+/// is open.
 pub fn show(ui: &mut egui::Ui) {
     let state = ui.input(|input| input.viewport().clone());
     let maximized = state.maximized == Some(true);
@@ -112,7 +114,7 @@ pub fn show(ui: &mut egui::Ui) {
                     ui.send_viewport_cmd(ViewportCommand::StartDrag);
                 }
                 if !maximized {
-                    // 배경이 어두워도 창의 경계가 보이게 한다.
+                    // Keep the edge of the window visible on a dark background.
                     ui.painter().with_clip_rect(window).rect_stroke(
                         window,
                         0.0,
@@ -176,7 +178,8 @@ fn show_button(
     response.clicked()
 }
 
-/// 창 가장자리를 누르면 크기 조절을 시작한다. 그 자리의 버튼이 함께 눌리지 않도록 입력에서 뺀다.
+/// Starts resizing when the edge of the window is pressed. The press is removed from the input, so
+/// that a button there is not pressed too.
 pub fn start_resize(ctx: &egui::Context, input: &mut egui::RawInput) {
     let state = input.viewport();
     if state.maximized == Some(true) || state.fullscreen == Some(true) {
@@ -199,7 +202,8 @@ pub fn start_resize(ctx: &egui::Context, input: &mut egui::RawInput) {
     });
 }
 
-/// 창 가장자리에서 크기 조절 커서를 보여준다. 다른 것이 커서를 정한 뒤에 부른다.
+/// Shows the resize cursor at the edge of the window. Call this after everything else has set the
+/// cursor.
 pub fn show_resize_cursor(ctx: &egui::Context) {
     let (state, pointer, down) = ctx.input(|input| {
         (
@@ -225,7 +229,7 @@ pub fn show_resize_cursor(ctx: &egui::Context) {
     }
 }
 
-/// `pos`에서 조절할 수 있는 방향. 가장자리가 아니면 `None`.
+/// The direction to resize in at `pos`. `None` if it is not at the edge.
 fn edge(window: egui::Rect, pos: egui::Pos2) -> Option<ResizeDirection> {
     if !window.contains(pos) || window.shrink(EDGE).contains(pos) {
         return None;

@@ -1,4 +1,4 @@
-//! 저장할 파일의 이름. 클립이 둘 이상이면 뒤에 번호가 붙는다.
+//! Names of saved files. With two or more clips, a number is added.
 
 use std::any::TypeId;
 use std::ops::Range;
@@ -6,10 +6,11 @@ use std::ops::Range;
 use eframe::egui::TextBuffer;
 use eframe::egui::text::CharIndex;
 
-/// 파일 이름은 대부분의 파일 시스템에서 255바이트까지 쓸 수 있다. 번호와 확장자 자리를 남긴다.
+/// Most file systems allow file names of up to 255 bytes. This leaves room for the number and the
+/// extension.
 const MAX_BYTES: usize = 200;
 
-/// Linux와 Windows 어느 쪽에서도 쓸 수 있는 글자만 담는다.
+/// Holds only characters that work on both Linux and Windows.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FileName(String);
 
@@ -24,18 +25,18 @@ impl FileName {
         self.trimmed().is_empty()
     }
 
-    /// 앞뒤의 빈칸을 뺀, 파일 이름에 실제로 쓰는 부분.
+    /// The part used in the file name, without spaces at both ends.
     pub fn trimmed(&self) -> &str {
         self.0.trim()
     }
 
-    /// 클립 `count`개 가운데 `number`번 클립의 파일 이름.
+    /// File name of clip `number` out of `count`.
     pub fn for_clip(&self, number: usize, count: usize, extension: &str) -> String {
         format!("{}{}", self.trimmed(), ending(number, count, extension))
     }
 }
 
-/// 클립 `count`개 가운데 `number`번 클립의 파일 이름에서 직접 정한 이름 뒤에 붙는 부분.
+/// What follows the chosen name in the file name of clip `number` out of `count`.
 pub fn ending(number: usize, count: usize, extension: &str) -> String {
     if count == 1 {
         format!(".{extension}")

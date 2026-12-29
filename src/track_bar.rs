@@ -1,4 +1,5 @@
-//! 마커와 클립을 보여주고 마우스로 옮기는 막대. Steam 마커도 함께 보여준다.
+//! The bar that shows the markers and clips and moves them with the mouse. It also shows Steam
+//! markers.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
 
@@ -8,20 +9,20 @@ use crate::timeline::Timeline;
 
 const BAR_HEIGHT: f32 = 22.0;
 const HANDLE: egui::Vec2 = egui::vec2(16.0, 16.0);
-/// 양 끝의 손잡이가 잘리지 않도록 비워 두는 너비.
+/// Empty width at both ends, so that the handles are not cut off.
 const MARGIN: f32 = 20.0;
-/// 띠 안에 적는 클립 번호의 글자 크기와 좌우 여백.
+/// Size and side margin of the clip numbers in the bands.
 const NUMBER_SIZE: f32 = 12.0;
 const NUMBER_MARGIN: f32 = 5.0;
-/// 끌던 마커가 붙을 수 있는 마커와 이만큼 가까우면 그 위에 놓인 것으로 본다.
-/// 막대에서는 1픽셀이 여러 프레임이라 마커와 똑같은 프레임을 짚기 어렵다.
+/// A dragged marker counts as placed on a marker it can stick to when it is this close. One pixel
+/// of the bar is several frames, so it is hard to hit exactly the same frame.
 const TOUCH_DISTANCE: f32 = 1.0;
-/// 붙은 마커를 떼어내려면 포인터를 이만큼 움직여야 한다.
+/// How far the pointer must move to pull a stuck marker away.
 const RELEASE_DISTANCE: f32 = 8.0;
 
-/// Steam 마커가 막대의 위아래로 넘어가는 길이. 다른 마커와 겹쳐도 양 끝이 보인다.
+/// How far Steam markers reach above and below the bar. Both ends stay visible under other markers.
 const STEAM_MARKER_OVERHANG: f32 = 4.0;
-/// Steam 마커와 이만큼 가까운 곳을 누르면 마커를 누른 것으로 본다.
+/// Clicking this close to a Steam marker counts as clicking the marker.
 const STEAM_MARKER_REACH: f32 = 4.0;
 
 pub enum Action {
@@ -30,20 +31,23 @@ pub enum Action {
     SelectClip(usize),
 }
 
-/// 누르고 있는 마커.
+/// The marker being held.
 pub struct Drag {
     marker: Marker,
-    /// 누른 지점과 마커 사이의 거리. 손잡이의 가장자리를 잡아도 마커가 튀지 않게 한다.
+    /// Distance between the pressed point and the marker, so that the marker does not jump when
+    /// grabbed at the edge of its handle.
     grip: f32,
     pointer_x: f32,
-    /// 끌던 마커가 붙어 있는 다른 마커의 프레임.
+    /// Frame of the other marker that the dragged marker is stuck to.
     stuck_to: Option<usize>,
 }
 
 impl Drag {
-    /// 끌던 마커가 `stops`에 놓이면 붙잡고, 충분히 멀어질 때까지 놓지 않는다.
+    /// Catches the dragged marker when it is placed on one of `stops`, and holds it until it is far
+    /// enough away.
     ///
-    /// `stops`는 붙을 수 있는 마커의 프레임과 가로 위치다. 붙어 있을 프레임을 돌려준다.
+    /// `stops` are the frames and horizontal positions of the markers it can stick to. Returns the
+    /// frame to stay at.
     fn stick(&mut self, x: f32, stops: &[(usize, f32)]) -> Option<usize> {
         let near = |distance: f32| move |(_, stop): &&(usize, f32)| (x - stop).abs() <= distance;
         let held = stops
@@ -77,7 +81,7 @@ impl Layout {
         timeline.nearest(self.first + f64::from(ratio) * self.seconds)
     }
 
-    /// 가로 위치 `x`에서 누를 수 있는 가장 가까운 Steam 마커.
+    /// The nearest Steam marker that can be clicked from the horizontal position `x`.
     fn steam_marker_at<'a>(
         &self,
         timeline: &Timeline,
@@ -91,8 +95,8 @@ impl Layout {
             .min_by(|a, b| distance(a).total_cmp(&distance(b)))
     }
 
-    /// 시작과 끝 손잡이는 막대 위에서 서로 바깥쪽을 향하고, 현재 위치 손잡이는 막대 아래에 있다.
-    /// 세 마커가 한 프레임에 모여도 손잡이는 겹치지 않는다.
+    /// The start and end handles are above the bar and face away from each other, and the playhead
+    /// handle is below the bar. They do not overlap even when all three markers are on one frame.
     fn handle(&self, marker: Marker, x: f32) -> Rect {
         let (top, bottom) = (self.bar.top() - HANDLE.y, self.bar.bottom());
         let min = match marker {
@@ -104,7 +108,7 @@ impl Layout {
     }
 }
 
-/// 영상을 열기 전에 같은 크기로 자리를 차지하는 빈 막대.
+/// An empty bar that takes up the same space before a video is open.
 pub fn show_empty(ui: &mut egui::Ui) {
     let size = egui::vec2(ui.available_width(), BAR_HEIGHT + HANDLE.y * 2.0);
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
@@ -146,12 +150,12 @@ pub fn show(
             }
         });
         if first_press && pressed_handle.is_none() {
-            // 누른 자리와 조금 떨어진 Steam 마커에도 붙여 둔다.
+            // Also stick to a Steam marker slightly away from the pressed point.
             let marker = layout.steam_marker_at(timeline, steam_markers, pointer.x);
             drag.stuck_to = marker.map(|marker| marker.frame);
         }
         let x = pointer.x - drag.grip;
-        // 재생 중에는 현재 위치가 계속 움직이므로 포인터가 움직였을 때만 옮긴다.
+        // The playhead keeps moving during playback, so move it only when the pointer has moved.
         let moved = drag.pointer_x != pointer.x;
         drag.pointer_x = pointer.x;
         if first_press || moved {
@@ -206,7 +210,7 @@ pub fn show(
     action
 }
 
-/// Steam 마커의 종류와 이름을 막대 위쪽에 띄운다.
+/// Shows the kind and name of a Steam marker above the bar.
 fn name_steam_marker(ui: &egui::Ui, layout: &Layout, timeline: &Timeline, marker: &SteamMarker) {
     let line = Rect::from_x_y_ranges(
         egui::Rangef::point(layout.x(timeline, marker.frame)),
@@ -214,7 +218,8 @@ fn name_steam_marker(ui: &egui::Ui, layout: &Layout, timeline: &Timeline, marker
     );
     let id = ui.scope_id().with("steam marker");
     let mut tooltip = egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), id, line);
-    // 가운데에 맞출 자리가 없어도 버튼을 가리지 않도록 위쪽에서만 옮긴다.
+    // Even without room to center it, only move it along the top, so that it does not cover the
+    // buttons.
     tooltip.popup = tooltip
         .popup
         .align(egui::RectAlign::TOP)
@@ -233,7 +238,7 @@ fn name_steam_marker(ui: &egui::Ui, layout: &Layout, timeline: &Timeline, marker
     });
 }
 
-/// `marker`를 끌 때 붙을 수 있는 마커.
+/// The markers that `marker` can stick to when dragged.
 fn sticks_to(marker: Marker) -> &'static [Marker] {
     match marker {
         Marker::Playhead => &[Marker::Start, Marker::End],
@@ -281,7 +286,7 @@ fn paint(
             egui::FontId::proportional(NUMBER_SIZE),
             number_color,
         );
-        // 띠가 좁아 다 들어가지 않으면 숫자를 생략한다.
+        // Leave out the number if the band is too narrow for it.
         if band.width() >= number.size().x + NUMBER_MARGIN * 2.0 {
             let y = band.center().y - number.size().y / 2.0;
             painter.galley(
@@ -376,14 +381,14 @@ mod tests {
             pointer_x: 0.0,
             stuck_to: None,
         };
-        // 가까이 가기만 해서는 붙지 않는다.
+        // Coming close is not enough to stick.
         assert_eq!(drag.stick(95.0, &stops), None);
         assert_eq!(drag.stick(98.0, &stops), None);
-        // 마커에 닿으면 붙고, 조금 움직여서는 떨어지지 않는다.
+        // It sticks when it reaches the marker, and small movements do not pull it away.
         assert_eq!(drag.stick(100.5, &stops), Some(10));
         assert_eq!(drag.stick(107.0, &stops), Some(10));
         assert_eq!(drag.stick(93.0, &stops), Some(10));
-        // 충분히 움직이면 떨어지고, 가까이 돌아와도 다시 끌려가지 않는다.
+        // It comes off after moving far enough, and is not pulled back when it returns close.
         assert_eq!(drag.stick(109.0, &stops), None);
         assert_eq!(drag.stick(103.0, &stops), None);
         assert_eq!(drag.stick(300.0, &stops), Some(50));

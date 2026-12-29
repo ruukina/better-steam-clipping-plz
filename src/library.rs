@@ -1,4 +1,4 @@
-//! 영상 목록을 불러오고 화면에 보여준다.
+//! Loads the video list and shows it.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -8,53 +8,54 @@ use eframe::egui;
 
 use crate::recording::{self, Kind, Recording};
 use crate::steam::{self, Account};
+use crate::text::tr;
 
 const THUMBNAIL_SIZE: egui::Vec2 = egui::vec2(128.0, 72.0);
 
 enum Loaded {
     Accounts(Vec<Account>),
     Recordings(Vec<Recording>),
-    /// 영상을 찾지 못한 이유.
+    /// Why no videos were found.
     Nothing(&'static str),
     Thumbnail(PathBuf, egui::ColorImage),
 }
 
-/// 목록에서 사용자가 바꾼 것.
+/// What the user changed in the list.
 pub enum Change {
     Open(Recording),
-    /// 게임이나 계정을 바꾼 목록에 열려 있는 영상이 없다.
+    /// The open video is not in the list of the newly selected game or account.
     Close,
 }
 
-/// 목록을 어디에서 읽을지.
+/// Where to read the list from.
 #[derive(Clone, PartialEq)]
 enum Source {
-    /// 가장 최근에 쓴 계정.
+    /// The account used most recently.
     LatestAccount,
     Account(u64),
-    /// 실행할 때 지정한 폴더.
+    /// The folder given when starting the app.
     Folder(PathBuf),
 }
 
 pub struct Library {
     source: Source,
     accounts: Vec<Account>,
-    /// 불러오는 중이면 `None`.
+    /// `None` while loading.
     recordings: Option<Vec<Recording>>,
-    /// 영상이 하나도 없을 때 보여줄 이유.
+    /// The reason to show when there are no videos.
     nothing: &'static str,
-    /// 영상이 있는 게임과 영상 수. 최근에 녹화한 게임이 먼저 온다.
+    /// Games that have videos, and how many. The most recently recorded game comes first.
     games: Vec<(String, usize)>,
-    /// 이 게임의 영상만 보여준다. `None`이면 모두 보여준다.
+    /// Show only videos of this game. `None` shows all.
     game: Option<String>,
     thumbnails: HashMap<PathBuf, egui::TextureHandle>,
     incoming: Receiver<Loaded>,
     selected: Option<PathBuf>,
-    /// 목록을 새로 읽은 뒤 아직 알리지 않았는지.
+    /// Whether the list was read again and this has not been reported yet.
     loaded: bool,
-    /// 계정을 바꾼 뒤 새 목록이 아직 나오지 않았는지.
+    /// Whether the account was changed and its list has not arrived yet.
     account_changed: bool,
-    /// 열려 있는 영상이 보이도록 목록을 스크롤해야 하는지.
+    /// Whether to scroll the list to the open video.
     reveal: bool,
 }
 
@@ -119,17 +120,17 @@ impl Library {
         }
     }
 
-    /// 현재 계정의 Steam에 설정된, 내보낸 영상을 저장하는 폴더.
+    /// The folder for exported videos, as set in Steam for the current account.
     pub fn export_dir(&self) -> Option<PathBuf> {
         self.account()?.export_dir.clone()
     }
 
-    /// 현재 계정이 속한 Steam 설치 폴더.
+    /// The Steam folder the current account belongs to.
     pub fn steam_dir(&self) -> Option<PathBuf> {
         Some(self.account()?.steam.clone())
     }
 
-    /// 목록을 새로 읽었으면 한 번만 `true`를 돌려준다.
+    /// Returns `true` once after the list was read again.
     pub fn take_loaded(&mut self) -> bool {
         std::mem::take(&mut self.loaded)
     }
@@ -143,7 +144,7 @@ impl Library {
         self.selected = None;
     }
 
-    /// `manifest`가 고른 게임의 목록에 있는지.
+    /// Whether `manifest` is in the list of the selected game.
     fn lists(&self, manifest: &Path) -> bool {
         self.find(manifest).is_some_and(|recording| {
             let game = self.game.as_ref();
@@ -151,14 +152,14 @@ impl Library {
         })
     }
 
-    /// 목록을 그린다.
+    /// Draws the list.
     pub fn show(&mut self, ui: &mut egui::Ui) -> Option<Change> {
         let ctx = ui.ctx().clone();
         self.receive(&ctx);
 
         let mut game_changed = false;
         ui.horizontal(|ui| {
-            if ui.button("Refresh").clicked() {
+            if ui.button(tr().refresh).clicked() {
                 self.reload(&ctx);
             }
             game_changed = self.show_games(ui);
@@ -177,7 +178,7 @@ impl Library {
         let close = close.then_some(Change::Close);
 
         let Some(recordings) = &self.recordings else {
-            ui.weak("Loading...");
+            ui.weak(tr().loading);
             return close;
         };
         if recordings.is_empty() {
@@ -192,7 +193,7 @@ impl Library {
                 .is_none_or(|game| *game == recording.game)
         });
         egui::ScrollArea::vertical()
-            // 게임마다 스크롤한 위치를 따로 기억한다.
+            // Remember the scroll position of each game separately.
             .id_salt(&self.game)
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -221,7 +222,7 @@ impl Library {
         }
     }
 
-    /// 계정이 둘 이상이면 고를 수 있게 한다.
+    /// Lets the user choose an account if there are two or more.
     fn show_accounts(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let current = match self.source {
             Source::Folder(_) => return,
@@ -254,11 +255,12 @@ impl Library {
         }
     }
 
-    /// 목록에 보여줄 게임을 고르는 드롭다운. 줄의 남은 폭을 채운다. 게임을 고르면 `true`를 돌려준다.
+    /// The drop-down for choosing which game to list. Fills the rest of the row. Returns `true`
+    /// when a game is chosen.
     fn show_games(&mut self, ui: &mut egui::Ui) -> bool {
         let total = self.games.iter().map(|(_, count)| count).sum();
         let label = |game: Option<&str>| match game {
-            None => ("All Videos".to_owned(), total),
+            None => (tr().all_videos.to_owned(), total),
             Some(game) => {
                 let count = self.games.iter().find(|(name, _)| name == game);
                 (game.to_owned(), count.map_or(0, |(_, count)| *count))
@@ -279,7 +281,7 @@ impl Library {
                 .show_ui(ui, |ui| {
                     let games = self.games.iter().map(|(name, _)| Some(name.as_str()));
                     for game in std::iter::once(None).chain(games) {
-                        // 이름을 줄이지 않으므로 목록이 가장 긴 이름에 맞춰 넓어진다.
+                        // Names are not shortened here, so the list is as wide as the longest name.
                         let text = game_label(ui, &label(game), f32::INFINITY);
                         let selected = self.game.as_deref() == game;
                         let button = egui::Button::selectable(selected, text)
@@ -298,10 +300,11 @@ impl Library {
     }
 }
 
-/// 게임 이름과 영상 수. 버튼의 폭 `width`에 다 들어가지 않으면 이름을 줄인다.
+/// A game name and its number of videos. The name is shortened if both do not fit in a button of
+/// `width`.
 fn game_label(ui: &egui::Ui, (name, count): &(String, usize), width: f32) -> egui::Atoms<'static> {
     let font = egui::TextStyle::Button.resolve(ui.style());
-    // 버튼의 상태에 맞는 색으로 그려지게 색을 정하지 않는다.
+    // No color is set, so that it is drawn in the color for the state of the button.
     let color = egui::Color32::PLACEHOLDER;
     let count = if *count > 0 {
         format!("({count})")
@@ -320,7 +323,7 @@ fn game_label(ui: &egui::Ui, (name, count): &(String, usize), width: f32) -> egu
     ))
 }
 
-/// 게임마다 영상 수를 센다. 순서는 영상 목록에 처음 나오는 순서다.
+/// Counts the videos of each game, in the order the games first appear in the list.
 fn count_games(recordings: &[Recording]) -> Vec<(String, usize)> {
     let mut games: Vec<(String, usize)> = Vec::new();
     for recording in recordings {
@@ -333,7 +336,7 @@ fn count_games(recordings: &[Recording]) -> Vec<(String, usize)> {
 }
 
 fn load(source: Source, sender: Sender<Loaded>, ctx: egui::Context) {
-    // 받는 쪽이 새로고침으로 바뀌면 `false`가 되어 남은 작업을 그만둔다.
+    // This becomes `false` when a refresh replaces the receiver, and the remaining work stops.
     let send = |loaded| {
         let sent = sender.send(loaded).is_ok();
         ctx.request_repaint();
@@ -349,10 +352,10 @@ fn load(source: Source, sender: Sender<Loaded>, ctx: egui::Context) {
         .map(|account| steam::game_names(&account.steam))
         .unwrap_or_default();
     let nothing = match &source {
-        Source::Folder(folder) if !folder.is_dir() => "Folder not found.",
-        Source::Folder(_) => "No videos found.",
-        _ if accounts.is_empty() => "Steam not found.",
-        _ => "No videos found.",
+        Source::Folder(folder) if !folder.is_dir() => tr().folder_not_found,
+        Source::Folder(_) => tr().no_videos,
+        _ if accounts.is_empty() => tr().steam_not_found,
+        _ => tr().no_videos,
     };
     let dirs = match source {
         Source::Folder(folder) => vec![folder],
@@ -381,7 +384,7 @@ fn load(source: Source, sender: Sender<Loaded>, ctx: egui::Context) {
 }
 
 fn read_thumbnail(path: &Path) -> Option<egui::ColorImage> {
-    // 고해상도 화면에서도 선명하도록 표시 크기의 두 배로 줄인다.
+    // Shrink to twice the shown size, to stay sharp on high-resolution screens.
     let (width, height) = (THUMBNAIL_SIZE.x as u32 * 2, THUMBNAIL_SIZE.y as u32 * 2);
     let image = image::open(path).ok()?.thumbnail(width, height).to_rgb8();
     let size = [image.width() as usize, image.height() as usize];
@@ -414,7 +417,7 @@ fn row(
     let picture = egui::Rect::from_min_size(rect.min + padding, THUMBNAIL_SIZE);
     match thumbnail {
         Some(texture) => {
-            // 비율이 16:9가 아니면 남는 곳을 비워 둔다.
+            // If it is not 16:9, leave the rest empty.
             let size = texture.resolution_vec2();
             let scale = (picture.size() / size).min_elem();
             let fitted = egui::Rect::from_center_size(picture.center(), size * scale);
@@ -449,19 +452,20 @@ fn row(
         text.painter().layout_no_wrap(name, font, color).size().x
     };
     if full_width > text_rect.width() {
-        // 이름 바로 아래에 띄우면 마우스 포인터에 가린다.
+        // Right below the name, the mouse pointer would cover it.
         let mut tooltip = egui::Tooltip::for_enabled(&name).gap(16.0);
         tooltip.popup = tooltip.popup.anchor(rect).align(egui::RectAlign::RIGHT);
         tooltip.show(|ui| ui.add(egui::Label::new(&recording.game).extend()));
     }
     text.label(recording.started.map_or_else(
-        || "Unknown date".to_owned(),
+        || tr().unknown_date.to_owned(),
         |started| started.format("%Y-%m-%d %H:%M").to_string(),
     ));
     let mut details = format_length(recording.duration);
+    details += "  ";
     details += match recording.kind {
-        Kind::Clip => "  Clip",
-        Kind::Background => "  Background REC",
+        Kind::Clip => tr().clip,
+        Kind::Background => tr().background_recording,
     };
     if let Some((index, count)) = recording.part {
         details += &format!(" {index}/{count}");
@@ -478,7 +482,7 @@ fn row(
     response
 }
 
-/// 초를 `분:초`로, 한 시간이 넘으면 `시:분:초`로 쓴다.
+/// Writes seconds as `m:ss`, or `h:mm:ss` from one hour.
 fn format_length(seconds: f64) -> String {
     let seconds = seconds.round() as u64;
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);

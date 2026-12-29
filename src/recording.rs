@@ -1,37 +1,40 @@
-//! 녹화 영상 폴더에서 재생할 수 있는 영상을 찾는다.
+//! Finds the videos that can be played in the recordings folder.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local, NaiveDateTime};
 
+use crate::text::tr;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// Steam에서 만든 클립.
+    /// A clip made in Steam.
     Clip,
-    /// 백그라운드 녹화 영상. Steam이 오래된 부분부터 지울 수 있다.
+    /// A background recording. Steam may delete its oldest parts.
     Background,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Recording {
-    /// `session.mpd` 파일의 위치.
+    /// Path of the `session.mpd` file.
     pub manifest: PathBuf,
     pub kind: Kind,
     pub game: String,
     pub started: Option<DateTime<Local>>,
-    /// 초 단위 길이.
+    /// Length in seconds.
     pub duration: f64,
-    /// 영상의 가로와 세로 픽셀 수.
+    /// Width and height of the video in pixels.
     pub resolution: Option<(u32, u32)>,
     pub thumbnail: Option<PathBuf>,
-    /// 한 클립이 여러 조각으로 나뉘어 있을 때 (순서, 전체 개수).
+    /// (position, total) if one clip is split into several parts.
     pub part: Option<(usize, usize)>,
 }
 
-/// 폴더들에서 영상을 모아 최근 것부터 돌려준다.
+/// Collects the videos in the folders and returns them, newest first.
 ///
-/// 길이가 적혀 있지 않은 영상은 뺀다. Steam이 아직 기록하고 있어 앞부분이 계속 지워진다.
+/// Leaves out videos without a written length. Steam is still recording them, and their beginning
+/// keeps being deleted.
 pub fn scan(dirs: &[PathBuf], games: &HashMap<String, String>) -> Vec<Recording> {
     let mut recordings = Vec::new();
     for dir in dirs {
@@ -82,7 +85,8 @@ fn sessions(dir: &Path) -> Vec<PathBuf> {
     sessions
 }
 
-/// 영상이나 소리의 조각 파일이 있는지. Steam이 조각을 지우고 `session.mpd`만 남긴 폴더도 있다.
+/// Whether there are segment files of video or sound. In some folders, Steam deleted the segments
+/// and left only `session.mpd`.
 fn has_segments(session: &Path) -> bool {
     std::fs::read_dir(session).is_ok_and(|entries| {
         entries.flatten().any(|entry| {
@@ -93,7 +97,7 @@ fn has_segments(session: &Path) -> bool {
     })
 }
 
-/// 길이가 적혀 있지 않으면 `None`.
+/// `None` if no length is written.
 fn read(session: &Path, kind: Kind, games: &HashMap<String, String>) -> Option<Recording> {
     let manifest = session.join("session.mpd");
     let name = session
@@ -105,7 +109,7 @@ fn read(session: &Path, kind: Kind, games: &HashMap<String, String>) -> Option<R
         Some(app_id) => games
             .get(app_id)
             .cloned()
-            .unwrap_or_else(|| format!("App {app_id}")),
+            .unwrap_or_else(|| (tr().unknown_game)(app_id)),
         None => name.clone(),
     };
     let text = std::fs::read_to_string(&manifest).ok()?;
@@ -121,7 +125,7 @@ fn read(session: &Path, kind: Kind, games: &HashMap<String, String>) -> Option<R
     })
 }
 
-/// `fg_2638890_20261228_071449`처럼 된 폴더 이름에서 앱 번호와 시작 시각(UTC)을 읽는다.
+/// Reads the app ID and the start time (UTC) from a folder name like `fg_2638890_20261228_071449`.
 fn parse_name(name: &str) -> Option<(&str, DateTime<Local>)> {
     let mut fields = name.split('_').skip(1);
     let app_id = fields.next()?;
@@ -130,13 +134,13 @@ fn parse_name(name: &str) -> Option<(&str, DateTime<Local>)> {
     Some((app_id, started.and_utc().with_timezone(&Local)))
 }
 
-/// `session.mpd`에 처음 나오는 속성의 값.
+/// Value of the first such attribute in `session.mpd`.
 fn attribute<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     let key = format!("{name}=\"");
     text.match_indices(&key)
         .find_map(|(at, _)| {
-            // 이름이 `width`일 때 `bandwidth`를 읽지 않도록 앞이 빈칸인지 본다.
-            // Steam은 영상에 따라 속성 사이에 공백을 쓰기도 하고 줄바꿈과 탭을 쓰기도 한다.
+            // Check for a space in front, so that `width` does not match `bandwidth`. Depending on
+            // the video, Steam puts spaces or line breaks and tabs between attributes.
             if !text[..at].ends_with(char::is_whitespace) {
                 return None;
             }
@@ -150,7 +154,7 @@ fn resolution(text: &str) -> Option<(u32, u32)> {
     Some((read("width")?, read("height")?))
 }
 
-/// `PT1H2M3.5S` 형식의 길이를 초로 바꾼다.
+/// Converts a length like `PT1H2M3.5S` to seconds.
 pub fn parse_duration(value: &str) -> Option<f64> {
     let mut rest = value.strip_prefix("PT")?;
     let mut seconds = 0.0;

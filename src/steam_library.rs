@@ -1,7 +1,7 @@
-//! 이 앱을 Steam 라이브러리에 비 Steam 게임으로 넣고 뺀다.
+//! Adds this app to the Steam library as a non-Steam game and removes it.
 //!
-//! 켜져 있는 Steam은 설정을 메모리에 두고 파일을 덮어쓰므로 디버그 포트로 직접
-//! 요청하고, 꺼져 있으면 파일을 고친다.
+//! While Steam is running, it keeps its settings in memory and overwrites the file, so this asks
+//! Steam directly through its debug port. While Steam is not running, this changes the file.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -13,16 +13,19 @@ use tungstenite::Message;
 
 use crate::shortcuts::{self, Change};
 use crate::steam;
+use crate::text::tr;
 
-/// Steam의 디버그 포트.
+/// Steam's debug port.
 const PORT: u16 = 8080;
-/// Steam 폴더에 이 파일이 있는 채로 Steam을 켜면 디버그 포트가 열린다. Decky Loader도 쓴다.
+/// Steam opens the debug port if this file is in its folder when it starts. Decky Loader uses it
+/// too.
 const PORT_FILE: &str = ".cef-enable-remote-debugging";
-/// `SteamClient`를 쓸 수 있는 페이지.
+/// The page where `SteamClient` is available.
 const PAGE: &str = "SharedJSContext";
 const SCRIPT: &str = include_str!("steam_library.js");
 
-/// 그림과, 켜져 있는 Steam에 넘기는 종류 번호, `grid` 폴더의 파일 이름에 붙는 말.
+/// The images, their type numbers for a running Steam, and the endings of their file names in the
+/// `grid` folder.
 const ARTWORK: [(&[u8], u8, &str); 4] = [
     (include_bytes!("../assets/steam/capsule.png"), 0, "p"),
     (include_bytes!("../assets/steam/hero.png"), 1, "_hero"),
@@ -39,24 +42,20 @@ pub fn remove() -> Result<(), String> {
     change(remove_from_file, remove_from_running)
 }
 
-/// Steam이 꺼져 있으면 `file`로, 켜져 있으면 `running`으로 고친다.
+/// Uses `file` if Steam is not running, and `running` if it is.
 fn change(
     file: fn(&Path, &ThisApp) -> Result<(), String>,
     running: fn(&str, &ThisApp) -> Result<(), String>,
 ) -> Result<(), String> {
     let app = ThisApp::find()?;
     if !steam::running() {
-        let account = (steam::accounts().into_iter().next())
-            .ok_or("No Steam account was found on this PC.")?;
+        let account = (steam::accounts().into_iter().next()).ok_or(tr().no_account)?;
         return file(&config_dir(&account.steam, account.id), &app);
     }
     match find_page() {
         Port::Open(address) => running(&address, &app),
         Port::Closed => offer_debug_mode(),
-        Port::Unknown => Err(format!(
-            "Port {PORT} is open, but Steam does not answer there.\n\
-             Try again in a moment, or exit Steam and run this again."
-        )),
+        Port::Unknown => Err((tr().port_does_not_answer)(PORT)),
     }
 }
 
@@ -67,12 +66,11 @@ struct ThisApp {
 
 impl ThisApp {
     fn find() -> Result<Self, String> {
-        let exe = std::env::current_exe()
-            .map_err(|error| format!("Cannot find the path of this app: {error}"))?;
+        let exe = std::env::current_exe().map_err(|error| (tr().cannot_find_app)(&error))?;
         let text = |path: Option<&Path>| {
             path.and_then(Path::to_str)
                 .map(str::to_owned)
-                .ok_or("Steam cannot use the path of this app.")
+                .ok_or(tr().steam_cannot_use_path)
         };
         Ok(Self {
             exe: text(Some(&exe))?,
@@ -82,21 +80,21 @@ impl ThisApp {
 }
 
 fn report(what: &str) {
-    let name = crate::NAME;
-    match what {
-        "added" => println!("Added '{name}' to the Steam library."),
-        "moved" => println!("'{name}' was already in the Steam library. Updated its path."),
-        "removed" => println!("Removed '{name}' from the Steam library."),
-        "absent" => println!("'{name}' is not in the Steam library."),
-        _ => println!("'{name}' is already in the Steam library."),
-    }
+    let text = match what {
+        "added" => tr().steam_added,
+        "moved" => tr().steam_moved,
+        "removed" => tr().steam_removed,
+        "absent" => tr().steam_absent,
+        _ => tr().steam_present,
+    };
+    println!("{}", text(crate::NAME));
 }
 
-// 꺼져 있는 Steam
+// Steam that is not running
 
 fn add_to_file(config: &Path, app: &ThisApp) -> Result<(), String> {
     let path = config.join("shortcuts.vdf");
-    let failed = |error| format!("Cannot write to {}: {error}", config.display());
+    let failed = |error| (tr().cannot_write_to)(config, &error);
 
     let old = read(&path)?;
     let icon = icon_path(config);
@@ -106,7 +104,7 @@ fn add_to_file(config: &Path, app: &ThisApp) -> Result<(), String> {
             name: crate::NAME,
             exe: &app.exe,
             start_dir: &app.dir,
-            icon: icon.to_str().ok_or("Steam cannot use its own path.")?,
+            icon: icon.to_str().ok_or(tr().steam_cannot_use_own_path)?,
         },
     )
     .ok_or_else(|| cannot_understand(&path))?;
@@ -149,12 +147,12 @@ fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("Cannot read {}: {error}", path.display())),
+        Err(error) => Err((tr().cannot_read)(path, &error)),
     }
 }
 
 fn cannot_understand(path: &Path) -> String {
-    format!("Cannot understand {}. Nothing was changed.", path.display())
+    (tr().bad_file)(path)
 }
 
 fn config_dir(root: &Path, account: u64) -> PathBuf {
@@ -163,7 +161,8 @@ fn config_dir(root: &Path, account: u64) -> PathBuf {
         .join("config")
 }
 
-/// Steam은 아이콘의 경로만 기억하므로, 앱을 옮겨도 남아 있는 곳에 둔다.
+/// Steam only remembers the path of the icon, so keep it in a place that stays when the app is
+/// moved.
 fn icon_path(config: &Path) -> PathBuf {
     config
         .join("grid")
@@ -175,9 +174,9 @@ fn write_icon(path: &Path) -> std::io::Result<()> {
     std::fs::write(path, ICON)
 }
 
-/// 라이브러리에서 뺀 앱들의 그림과 아이콘을 지운다.
+/// Deletes the artwork and icons of apps removed from the library.
 ///
-/// 사용자가 Steam에서 바꾼 그림은 확장자가 다를 수 있다.
+/// Images changed by the user in Steam can have another extension.
 fn delete_images(config: &Path, ids: &[u32]) -> Result<(), String> {
     let icon = icon_path(config);
     let names: Vec<String> = (ids.iter())
@@ -193,21 +192,20 @@ fn delete_images(config: &Path, ids: &[u32]) -> Result<(), String> {
                     .is_some_and(|stem| names.iter().any(|name| name == stem))
         });
     for path in images {
-        std::fs::remove_file(&path)
-            .map_err(|error| format!("Cannot delete {}: {error}", path.display()))?;
+        std::fs::remove_file(&path).map_err(|error| (tr().cannot_delete)(&path, &error))?;
     }
     Ok(())
 }
 
-/// Steam이 그 사이에 켜지지 않았으면 `shortcuts.vdf`를 바꾼다.
+/// Replaces `shortcuts.vdf`, unless Steam was started in the meantime.
 fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if steam::running() {
-        return Err("Steam has just started. Exit Steam and run this again.".to_owned());
+        return Err(tr().steam_just_started.to_owned());
     }
-    swap(path, bytes).map_err(|error| format!("Cannot write to {}: {error}", path.display()))
+    swap(path, bytes).map_err(|error| (tr().cannot_write_to)(path, &error))
 }
 
-/// 원래 파일을 백업하고, 다 쓴 새 파일로 한 번에 바꾼다.
+/// Backs up the original file and replaces it with the finished new one in a single step.
 fn swap(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let beside =
         |end: &str| path.with_file_name(format!("shortcuts.vdf.{}.{end}", env!("CARGO_PKG_NAME")));
@@ -228,13 +226,13 @@ fn swap(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     })
 }
 
-// 켜져 있는 Steam
+// Steam that is running
 
 enum Port {
-    /// Steam의 페이지에 붙는 주소.
+    /// The address for connecting to Steam's page.
     Open(String),
     Closed,
-    /// 포트는 열려 있지만 Steam의 페이지가 없다.
+    /// The port is open, but Steam's page is not there.
     Unknown,
 }
 
@@ -259,7 +257,7 @@ fn find_page() -> Port {
     address.map_or(Port::Unknown, Port::Open)
 }
 
-/// 디버그 포트가 보여주는 페이지 목록.
+/// The list of pages from the debug port.
 fn get_json(mut stream: TcpStream) -> Option<Value> {
     write!(
         stream,
@@ -286,55 +284,41 @@ fn get_json(mut stream: TcpStream) -> Option<Value> {
     serde_json::from_slice(&body).ok()
 }
 
-/// Steam을 끄고 다시 하라고 안내하고, 아니면 디버그 모드를 켤지 묻는다.
+/// Tells the user to exit Steam and try again, or asks whether to turn on debug mode.
 fn offer_debug_mode() -> Result<(), String> {
-    let account =
-        (steam::accounts().into_iter().next()).ok_or("No Steam account was found on this PC.")?;
+    let account = (steam::accounts().into_iter().next()).ok_or(tr().no_account)?;
     let file = account.steam.join(PORT_FILE);
     if file.exists() {
-        return Err(
-            "Steam is running, but its debug mode has not started yet.\n\
-             Restart Steam, then run this again."
-                .to_owned(),
-        );
+        return Err(tr().debug_not_started.to_owned());
     }
 
-    println!(
-        "Steam is running. Exit Steam and run this again.\n\n\
-         Or this can be done while Steam is running, in its debug mode.\n\
-         In debug mode, any program on this PC can control Steam."
-    );
-    if !ask("Turn on debug mode?") {
-        return Err("Nothing was changed.".to_owned());
+    println!("{}", tr().steam_running);
+    if !ask(tr().turn_on_debug) {
+        return Err(tr().nothing_changed.to_owned());
     }
-    std::fs::write(&file, "")
-        .map_err(|error| format!("Cannot create {}: {error}", file.display()))?;
-    println!("Restart Steam, then run this again.");
+    std::fs::write(&file, "").map_err(|error| (tr().cannot_create)(&file, &error))?;
+    println!("{}", tr().restart_steam);
     Ok(())
 }
 
-/// 일을 마친 뒤 디버그 모드를 끌지 묻는다. 다른 프로그램도 쓸 수 있다는 것을 함께 알린다.
+/// Asks whether to turn off debug mode when done. Also says that other programs may be using it.
 fn offer_debug_mode_off(steam: &Path) -> Result<(), String> {
     let file = steam.join(PORT_FILE);
     if !file.exists() {
-        // 이미 끄기로 해서 Steam이 다시 켜질 때 꺼진다.
+        // Already set to turn off when Steam starts again.
         return Ok(());
     }
-    println!(
-        "\nSteam is in debug mode, where any program on this PC can control Steam.\n\
-         Some tools, such as DECKY LOADER, need it and stop working without it."
-    );
-    if !ask("Turn off debug mode?") {
-        println!("Debug mode stays on.");
+    println!("\n{}", tr().debug_is_on);
+    if !ask(tr().turn_off_debug) {
+        println!("{}", tr().debug_stays_on);
         return Ok(());
     }
-    std::fs::remove_file(&file)
-        .map_err(|error| format!("Cannot delete {}: {error}", file.display()))?;
-    println!("Debug mode turns off when Steam restarts.");
+    std::fs::remove_file(&file).map_err(|error| (tr().cannot_delete)(&file, &error))?;
+    println!("{}", tr().debug_turns_off);
     Ok(())
 }
 
-/// 답이 없거나 알아볼 수 없으면 아니라고 본다.
+/// No answer or an unclear answer counts as no.
 fn ask(question: &str) -> bool {
     print!("{question} [y/N] ");
     let _ = std::io::stdout().flush();
@@ -346,7 +330,7 @@ fn ask(question: &str) -> bool {
 fn add_to_running(address: &str, app: &ThisApp) -> Result<(), String> {
     let (steam, config) = signed_in_dirs(address)?;
     let icon = icon_path(&config);
-    write_icon(&icon).map_err(|error| format!("Cannot write {}: {error}", icon.display()))?;
+    write_icon(&icon).map_err(|error| (tr().cannot_write)(&icon, &error))?;
 
     let artwork: Vec<Value> = ARTWORK
         .iter()
@@ -357,9 +341,10 @@ fn add_to_running(address: &str, app: &ThisApp) -> Result<(), String> {
         "name": crate::NAME,
         "exe": app.exe,
         "startDir": app.dir,
-        "icon": icon.to_str().ok_or("Steam cannot use its own path.")?,
+        "icon": icon.to_str().ok_or(tr().steam_cannot_use_own_path)?,
         "artwork": artwork,
         "windows": cfg!(windows),
+        "texts": script_texts(),
     });
     let what = run_script(address, &input)?;
     report(what.as_str().unwrap_or_default());
@@ -373,9 +358,10 @@ fn remove_from_running(address: &str, app: &ThisApp) -> Result<(), String> {
         "name": crate::NAME,
         "exe": app.exe,
         "windows": cfg!(windows),
+        "texts": script_texts(),
     });
     let ids: Vec<u32> = serde_json::from_value(run_script(address, &input)?)
-        .map_err(|error| format!("Cannot understand the answer from Steam: {error}"))?;
+        .map_err(|error| (tr().bad_answer)(&error.to_string()))?;
     if ids.is_empty() {
         report("absent");
     } else {
@@ -385,22 +371,31 @@ fn remove_from_running(address: &str, app: &ThisApp) -> Result<(), String> {
     offer_debug_mode_off(&steam)
 }
 
-/// Steam 폴더와, 로그인한 계정의 `config` 폴더.
+/// The Steam folder and the `config` folder of the signed-in account.
 fn signed_in_dirs(address: &str) -> Result<(PathBuf, PathBuf), String> {
     let account = signed_in(address)?;
     let steam = (steam::accounts().into_iter())
         .find(|found| found.id == account)
-        .ok_or("Cannot find the folder of the account signed in to Steam.")?
+        .ok_or(tr().no_account_folder)?
         .steam;
     let config = config_dir(&steam, account);
     Ok((steam, config))
+}
+
+/// The reasons to show when the script fails.
+fn script_texts() -> Value {
+    json!({
+        "noDetails": tr().no_app_details,
+        "notAccepted": tr().change_not_accepted,
+        "notRemoved": tr().app_not_removed,
+    })
 }
 
 fn run_script(address: &str, input: &Value) -> Result<Value, String> {
     evaluate(address, &format!("{}({input})", SCRIPT.trim_end()))
 }
 
-/// 로그인한 계정의 번호. 포트는 로그인보다 몇 초 먼저 열린다.
+/// Number of the signed-in account. The port opens a few seconds before sign-in.
 fn signed_in(address: &str) -> Result<u64, String> {
     let give_up = Instant::now() + Duration::from_secs(10);
     loop {
@@ -411,15 +406,15 @@ fn signed_in(address: &str) -> Result<u64, String> {
             return Ok(id & 0xFFFF_FFFF);
         }
         if Instant::now() > give_up {
-            return Err("Sign in to Steam, then run this again.".to_owned());
+            return Err(tr().sign_in.to_owned());
         }
         std::thread::sleep(Duration::from_millis(500));
     }
 }
 
-/// Steam의 페이지에서 JavaScript를 실행하고 결과를 돌려준다.
+/// Runs JavaScript in Steam's page and returns the result.
 fn evaluate(address: &str, script: &str) -> Result<Value, String> {
-    let lost = |error: String| format!("Lost the connection to Steam: {error}");
+    let lost = |error: String| (tr().connection_lost)(&error);
     let stream = connect().map_err(|error| lost(error.to_string()))?;
     let (mut socket, _) =
         tungstenite::client(address, stream).map_err(|error| lost(error.to_string()))?;
@@ -446,11 +441,8 @@ fn evaluate(address: &str, script: &str) -> Result<Value, String> {
         let detail = (error["exception"]["description"].as_str())
             .or(error["message"].as_str())
             .and_then(|text| text.lines().next())
-            .unwrap_or("unknown error");
-        return Err(format!(
-            "Steam could not do this: {detail}\n\
-             A Steam update may have changed how it works. Exit Steam and run this again."
-        ));
+            .unwrap_or(tr().unknown_error);
+        return Err((tr().steam_failed)(detail));
     }
     Ok(result["result"]["value"].clone())
 }

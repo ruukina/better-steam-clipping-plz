@@ -15,10 +15,11 @@ libmpv2-sys = "4.0.1"
 rfd = "0.18.0"
 roxmltree = "0.21.3"
 serde_json = "1.0.157"
+sys-locale = "0.3.2"
 tungstenite = "0.30"
 
-# eframe의 x11 기능을 켜면 X11에서 GLX로 화면을 연다. VA-API로 디코딩한 장면을 바로 그리려면
-# EGL이어야 하므로, GLX를 뺀 나머지를 직접 켠다.
+# With eframe's x11 feature, windows on X11 are opened with GLX. Drawing frames decoded with VA-API
+# directly needs EGL, so everything except GLX is turned on here instead.
 [target.'cfg(target_os = "linux")'.dependencies]
 egui-winit = { version = "0.38.1", default-features = false, features = ["x11"] }
 glutin-winit = { version = "0.5.0", default-features = false, features = ["x11"] }

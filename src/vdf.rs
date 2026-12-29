@@ -1,4 +1,4 @@
-//! Steam 설정 파일(VDF)의 텍스트 형식을 읽는다.
+//! Reads the text format of Steam's settings files (VDF).
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -7,7 +7,7 @@ pub enum Value {
 }
 
 impl Value {
-    /// 이름이 같은 첫 항목을 찾는다. Steam처럼 대소문자를 구분하지 않는다.
+    /// Finds the first item with this name. Like Steam, this ignores case.
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.entries()
             .iter()
@@ -36,7 +36,7 @@ enum Token {
     Close,
 }
 
-/// 파일의 최상위 블록 하나를 읽어 그 내용을 돌려준다.
+/// Reads the top-level block of a file and returns its content.
 pub fn parse(source: &str) -> Option<Value> {
     let mut tokens = tokenize(source).into_iter();
     let Some(Token::Text(_)) = tokens.next() else {

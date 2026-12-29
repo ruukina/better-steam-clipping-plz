@@ -125,6 +125,7 @@ dependencies = [
  "rfd",
  "roxmltree",
  "serde_json",
+ "sys-locale",
  "tungstenite",
  "winreg",
  "winresource",
