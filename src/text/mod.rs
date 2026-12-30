@@ -159,6 +159,8 @@ pub struct Text {
     pub play_clip: fn(Option<usize>) -> String,
     pub from_start: &'static str,
     pub from_here: &'static str,
+    pub gpu_decoding: &'static str,
+    pub cpu_decoding: &'static str,
 
     // Clip list
     pub clips: &'static str,

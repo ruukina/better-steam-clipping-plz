@@ -42,6 +42,8 @@ struct State {
     at_end: bool,
     position: f64,
     restarts: u64,
+    /// Whether the video is decoded on the GPU. `None` until decoding starts.
+    gpu_decoding: Option<bool>,
 }
 
 enum Request {
@@ -118,6 +120,12 @@ const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 const TIME_POS: u64 = 1;
 const PAUSE: u64 = 2;
 const EOF_REACHED: u64 = 3;
+const HWDEC_CURRENT: u64 = 4;
+
+/// `decoder` is mpv's `hwdec-current`, which is the name of the GPU decoder, or `no` on the CPU.
+fn on_gpu(decoder: &str) -> bool {
+    decoder != "no"
+}
 
 /// All calls that wait for the mpv core are made on this thread. If the UI thread, which renders,
 /// waited for the core, both would hang ("Threading" in mpv/render.h).
@@ -188,9 +196,12 @@ fn run_worker(
             Ok(Event::PlaybackRestart) => {
                 let position = mpv.get_property("time-pos").unwrap_or(0.0);
                 let at_end = mpv.get_property("eof-reached").unwrap_or(false);
+                // mpv does not report a change if the previous video was decoded the same way.
+                let decoder = mpv.get_property::<String>("hwdec-current").ok();
                 let mut state = state.lock().unwrap();
                 state.position = position;
                 state.at_end = at_end;
+                state.gpu_decoding = decoder.as_deref().map(on_gpu);
                 state.restarts += 1;
             }
             Ok(Event::PropertyChange {
@@ -203,6 +214,9 @@ fn run_worker(
                     (TIME_POS, PropertyData::Double(position)) => state.position = position,
                     (PAUSE, PropertyData::Flag(paused)) => state.paused = paused,
                     (EOF_REACHED, PropertyData::Flag(at_end)) => state.at_end = at_end,
+                    (HWDEC_CURRENT, PropertyData::Str(decoder)) => {
+                        state.gpu_decoding = Some(on_gpu(decoder));
+                    }
                     _ => {}
                 }
             }
@@ -241,6 +255,7 @@ impl Player {
             ("time-pos", Format::Double, TIME_POS),
             ("pause", Format::Flag, PAUSE),
             ("eof-reached", Format::Flag, EOF_REACHED),
+            ("hwdec-current", Format::String, HWDEC_CURRENT),
         ] {
             mpv.observe_property(name, format, id)
                 .map_err(|e| format!("observe {name}: {e}"))?;
@@ -506,6 +521,11 @@ impl Player {
 
     pub fn playing(&self) -> bool {
         self.view.loaded && !self.view.paused && !self.view.at_end
+    }
+
+    /// Whether the open video is decoded on the GPU. `None` if this is not known yet.
+    pub fn gpu_decoding(&self) -> Option<bool> {
+        self.view.gpu_decoding.filter(|_| self.view.loaded)
     }
 
     pub fn at_end(&self) -> bool {

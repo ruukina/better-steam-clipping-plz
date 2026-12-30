@@ -35,6 +35,8 @@ pub const TEXT: Text = Text {
     },
     from_start: "처음부터 (C)",
     from_here: "여기부터 (V)",
+    gpu_decoding: "GPU 디코딩",
+    cpu_decoding: "CPU 디코딩",
 
     clips: "클립",
     save_clips: "클립 저장 (S)",

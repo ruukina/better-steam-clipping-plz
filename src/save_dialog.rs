@@ -87,10 +87,10 @@ fn quality_label(quality: Quality) -> &'static str {
     }
 }
 
-fn codec_label(codec: Codec) -> &'static str {
+fn codec_name(codec: Codec) -> &'static str {
     match codec {
         Codec::H264 => "H.264",
-        Codec::H265 => "H.265 (HEVC)",
+        Codec::H265 => "H.265",
         Codec::Av1 => "AV1",
     }
 }
@@ -291,6 +291,17 @@ impl Tools {
         match self {
             Tools::Ready(ffmpeg) => Some(ffmpeg),
             _ => None,
+        }
+    }
+
+    /// The name of a codec and where it is encoded, once that is known.
+    fn codec_label(&self, codec: Codec, dimensions: (u32, u32)) -> String {
+        let name = codec_name(codec);
+        let encoder = (self.ready()).and_then(|ffmpeg| ffmpeg.encoder(codec, dimensions));
+        match encoder {
+            Some(Encoder::Nvidia(_)) => format!("{name} (GPU)"),
+            Some(Encoder::Cpu(_)) => format!("{name} (CPU)"),
+            None => name.to_owned(),
         }
     }
 
@@ -1006,7 +1017,7 @@ impl Settings {
                 let options = CODECS
                     .into_iter()
                     .filter(|codec| tools.has_codec(*codec, dimensions))
-                    .map(|codec| Choice::new(codec, codec_label(codec)));
+                    .map(|codec| Choice::new(codec, &tools.codec_label(codec, dimensions)));
                 if let Some(current) = self.codec(tools, source)
                     && let Some(picked) = choice(ui, "codec", current, options, "")
                 {
@@ -1258,6 +1269,19 @@ mod tests {
         mp4.chosen_codec = Some(Codec::H264);
         mp4.enabled = false;
         assert!(!mp4.slow_h264(&tools, &wide));
+    }
+
+    #[test]
+    fn codec_labels_show_where_it_is_encoded() {
+        let gpu = CODECS.map(Encoder::Nvidia);
+        let cpu = CODECS.map(Encoder::Cpu);
+        let both = Tools::Ready(Ffmpeg::with_encoders(&[gpu, cpu].concat()));
+        assert_eq!(both.codec_label(Codec::H264, (3840, 2160)), "H.264 (GPU)");
+        assert_eq!(both.codec_label(Codec::H264, (5120, 1440)), "H.264 (CPU)");
+        assert_eq!(both.codec_label(Codec::H265, (5120, 1440)), "H.265 (GPU)");
+        let cpu = Tools::Ready(Ffmpeg::with_encoders(&cpu));
+        assert_eq!(cpu.codec_label(Codec::Av1, (3840, 2160)), "AV1 (CPU)");
+        assert_eq!(Tools::Missing.codec_label(Codec::Av1, (3840, 2160)), "AV1");
     }
 
     #[test]

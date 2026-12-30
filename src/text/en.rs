@@ -39,6 +39,8 @@ pub const TEXT: Text = Text {
     },
     from_start: "From Start (C)",
     from_here: "From Here (V)",
+    gpu_decoding: "GPU decoding",
+    cpu_decoding: "CPU decoding",
 
     clips: "Clips",
     save_clips: "Save Clips (S)",

@@ -41,6 +41,8 @@ const BUTTON_HEIGHT: f32 = 26.0;
 /// The play and step buttons are as tall as the `Play Clip` border.
 const ROW_HEIGHT: f32 = BUTTON_HEIGHT + GROUP_MARGIN.y * 2.0;
 const STEP_WIDTH: f32 = 40.0;
+/// Small enough to fit between the time and the bottom of the row.
+const DECODING_TEXT_SIZE: f32 = 11.0;
 
 const CLIP_ROW_HEIGHT: f32 = 24.0;
 
@@ -585,13 +587,28 @@ impl App {
         self.hold_step(ui.ctx(), held, timeline);
         ui.add_space(16.0);
 
+        let gpu_decoding = self.player.gpu_decoding();
         if let Some(timeline) = timeline
             && let Some(editor) = self.editor()
         {
             // The text color shows which marker the time belongs to.
             let time = format_time(timeline.elapsed(editor.focused_frame()));
             let color = track_bar::color(editor.focus());
-            ui.label(egui::RichText::new(time).monospace().color(color));
+            let time = ui.label(egui::RichText::new(time).monospace().color(color));
+            if let Some(gpu) = gpu_decoding {
+                // Only painted, so that the time stays centered in the row.
+                ui.painter().text(
+                    time.rect.left_bottom() + egui::vec2(0.0, 1.0),
+                    egui::Align2::LEFT_TOP,
+                    if gpu {
+                        tr().gpu_decoding
+                    } else {
+                        tr().cpu_decoding
+                    },
+                    egui::FontId::proportional(DECODING_TEXT_SIZE),
+                    ui.visuals().weak_text_color(),
+                );
+            }
             ui.weak(format!(
                 "/ {}",
                 format_time(timeline.elapsed(timeline.last()))
