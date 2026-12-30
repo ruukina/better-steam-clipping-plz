@@ -35,6 +35,27 @@
     throw new Error(texts.notAccepted);
   };
 
+  // The app takes no gamepad input, so controllers move the mouse. This covers the controllers that
+  // are connected now. The app works without it, so errors are ignored.
+  const mouse = "template://controller_neptune_mouse.vdf";
+  const eachController = async (id, change) => {
+    for (let index = 0; index < 16; index++) {
+      try {
+        const layout = await SteamClient.Input.GetConfigForAppAndController(id, index);
+        if (layout?.nControllerType) change(index, layout.URL);
+      } catch {}
+    }
+  };
+  const useMouse = (id) =>
+    eachController(id, (index, layout) => {
+      if (!layout.startsWith("default://")) return;
+      SteamClient.Input.SetSelectedConfigForApp(id, index, mouse, false, 0);
+    });
+  const forgetMouse = (id) =>
+    eachController(id, (index, layout) => {
+      if (layout === mouse) SteamClient.Input.ClearSelectedConfigForApp(id, index, 0);
+    });
+
   const list = () => appStore.allApps.filter((app) => app.app_type === 1 << 30);
   const shortcuts = [];
   for (const app of list()) {
@@ -45,7 +66,10 @@
     const ids = shortcuts
       .filter((shortcut) => shortcut.name === name || path(shortcut.exe) === path(exe))
       .map((shortcut) => shortcut.id);
-    ids.forEach((id) => apps.RemoveShortcut(id));
+    for (const id of ids) {
+      await forgetMouse(id);
+      apps.RemoveShortcut(id);
+    }
     for (let i = 0; list().some((app) => ids.includes(app.appid)); i++) {
       if (i === 25) throw new Error(texts.notRemoved);
       await pause(200);
@@ -53,10 +77,15 @@
     return ids;
   }
 
-  if (shortcuts.some((shortcut) => path(shortcut.exe) === path(exe))) return "present";
+  const present = shortcuts.find((shortcut) => path(shortcut.exe) === path(exe));
+  if (present) {
+    await useMouse(present.id);
+    return "present";
+  }
   const moved = shortcuts.find((shortcut) => shortcut.name === name);
   if (moved) {
     await point(moved.id);
+    await useMouse(moved.id);
     return "moved";
   }
 
@@ -73,5 +102,6 @@
     apps.RemoveShortcut(id);
     throw error;
   }
+  await useMouse(id);
   return "added";
 })

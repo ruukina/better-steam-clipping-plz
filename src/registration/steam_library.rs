@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tungstenite::Message;
 
+use crate::registration::controllers;
 use crate::registration::shortcuts::{self, Change};
 use crate::registration::{Action, Failure, Outcome};
 use crate::steam::{self, Account};
@@ -44,8 +45,12 @@ pub fn change(action: Action) -> Result<Outcome, Failure> {
         let done = match action {
             Action::Add => add_to_file(&config, &app),
             Action::Remove => remove_from_file(&config, &app),
-        };
-        return Ok(Outcome::Done(done?));
+        }?;
+        match action {
+            Action::Add => controllers::use_mouse(&account.steam, account.id),
+            Action::Remove => controllers::forget(&account.steam, account.id),
+        }
+        return Ok(Outcome::Done(done));
     }
     match find_page() {
         Port::Open(address) => {

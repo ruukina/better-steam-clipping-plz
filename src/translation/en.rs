@@ -166,6 +166,9 @@ In debug mode, any program on this PC can control Steam.",
     debug_not_started: "\
 Steam is running, but its debug mode has not started yet.
 Restart Steam, then try again.",
+    connected_controllers: "\
+Only controllers that are connected now were set to move the mouse.
+To use another one, connect it and add the app again.",
     debug_is_on: "\
 Steam is in debug mode. Turn it off if you no longer need it.
 Keep it on if you use tools such as Decky Loader.",

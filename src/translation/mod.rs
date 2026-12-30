@@ -276,6 +276,8 @@ pub struct Text {
     pub turn_on_debug: &'static str,
     pub debug_turned_on: &'static str,
     pub debug_not_started: &'static str,
+    /// Shown after adding the app to a running Steam.
+    pub connected_controllers: &'static str,
     pub debug_is_on: &'static str,
     pub turn_off_debug: &'static str,
     pub keep_debug: &'static str,

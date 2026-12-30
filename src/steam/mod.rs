@@ -1,7 +1,7 @@
 //! Finds the Steam folder, the recordings folder of each account and the names of games.
 
 pub mod markers;
-mod vdf;
+pub mod vdf;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

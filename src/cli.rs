@@ -84,7 +84,11 @@ fn change(action: Action, place: Place) -> Result<(), String> {
     match registration::change(action, place).map_err(message)? {
         Outcome::Done(result) => println!("{result}"),
         Outcome::DoneInDebugMode(result, file) => {
-            println!("{result}\n\n{}\n", tr().debug_is_on);
+            println!("{result}\n");
+            if action == Action::Add {
+                println!("{}\n", tr().connected_controllers);
+            }
+            println!("{}\n", tr().debug_is_on);
             if confirm(tr().cli.turn_off_debug) {
                 steam_library::turn_off_debug_mode(&file).map_err(message)?;
                 println!("{}", tr().debug_turns_off);

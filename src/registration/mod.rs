@@ -5,6 +5,7 @@
 
 #[cfg(not(windows))]
 mod app_menu;
+mod controllers;
 mod shortcuts;
 #[cfg(windows)]
 mod start_menu;
@@ -195,7 +196,7 @@ impl Registration {
             ui.set_width(DIALOG_WIDTH);
             ui.heading(title);
             ui.add_space(10.0);
-            question.show_message(ui);
+            question.show_message(ui, self.action);
             ui.add_space(14.0);
             ui.add_enabled_ui(idle, |ui| question.show_buttons(ui, working))
                 .inner
@@ -215,7 +216,7 @@ enum Answer {
 }
 
 impl Question {
-    fn show_message(&self, ui: &mut egui::Ui) {
+    fn show_message(&self, ui: &mut egui::Ui, action: Action) {
         match self {
             Question::SteamRunning => {
                 ui.label(tr().steam_running);
@@ -226,6 +227,10 @@ impl Question {
             Question::TurnOffDebugMode(result, _) => {
                 ui.strong(*result);
                 ui.add_space(8.0);
+                if action == Action::Add {
+                    ui.label(tr().connected_controllers);
+                    ui.add_space(8.0);
+                }
                 ui.label(tr().debug_is_on);
             }
             Question::Failed(failure, _) => {
