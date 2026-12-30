@@ -504,6 +504,8 @@ pub struct SaveDialog {
     settings: [Settings; 3],
     /// The folder chosen by the user. Until then, the folder set in Steam is used.
     folder: Option<PathBuf>,
+    /// Used if no folder is set in Steam.
+    system_folder: Option<PathBuf>,
     folder_dialog: Option<Receiver<Option<PathBuf>>>,
     confirm: Confirm,
     tools: Tools,
@@ -526,6 +528,7 @@ impl SaveDialog {
             existing: ExistingFiles::default(),
             settings: FORMATS.map(Settings::new),
             folder: None,
+            system_folder: None,
             folder_dialog: None,
             confirm: Confirm::default(),
             tools,
@@ -558,6 +561,7 @@ impl SaveDialog {
         self.checked = vec![true; clip_count];
         self.existing = ExistingFiles::default();
         self.name_focused = false;
+        self.system_folder = system_folder();
     }
 
     pub fn is_open(&self) -> bool {
@@ -569,7 +573,7 @@ impl SaveDialog {
         ctx: &egui::Context,
         window: &eframe::Frame,
         clips: &[ClipRow],
-        default_folder: Option<PathBuf>,
+        steam_folder: Option<PathBuf>,
     ) {
         self.tools.poll();
         if let Some(saving) = &mut self.saving {
@@ -585,7 +589,9 @@ impl SaveDialog {
             return;
         }
 
-        let folder = self.folder.clone().or(default_folder);
+        let folder = (self.folder.clone())
+            .or(steam_folder)
+            .or_else(|| self.system_folder.clone());
         let modal = dialog::modal(ctx, "save", |ui| {
             let widths = Widths::new(ui);
             ui.set_width(widths.window);
@@ -1086,6 +1092,13 @@ fn cell(ui: &mut egui::Ui, width: f32, content: impl FnOnce(&mut egui::Ui)) {
             content(ui);
         },
     );
+}
+
+/// The folder for videos of the system, or the home folder.
+fn system_folder() -> Option<PathBuf> {
+    dirs::video_dir()
+        .filter(|folder| folder.is_dir())
+        .or_else(dirs::home_dir)
 }
 
 /// The game name and when the recording started. The time keeps names apart from other videos of
