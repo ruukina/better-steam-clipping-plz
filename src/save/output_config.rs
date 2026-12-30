@@ -47,6 +47,15 @@ pub mod mp4 {
         pub const MAX_4K_BITRATE: u64 = 160_000_000;
     }
 
+    /// Encoding on an AMD or Intel GPU on Linux. A constant quantizer works with every driver.
+    pub mod vaapi {
+        /// From 0 to 51.
+        pub const H264_QUALITY: [u32; 3] = [22, 26, 30];
+        pub const H265_QUALITY: [u32; 3] = [23, 27, 31];
+        /// From 0 to 255.
+        pub const AV1_QUALITY: [u32; 3] = [65, 105, 130];
+    }
+
     /// Encoding on the CPU.
     pub mod cpu {
         /// `-crf`, from 0 to 51 for H.264 and H.265 and from 1 to 63 for AV1.
@@ -162,6 +171,9 @@ mod tests {
             mp4::nvidia::H264_QUALITY,
             mp4::nvidia::H265_QUALITY,
             mp4::nvidia::AV1_QUALITY,
+            mp4::vaapi::H264_QUALITY,
+            mp4::vaapi::H265_QUALITY,
+            mp4::vaapi::AV1_QUALITY,
             mp4::cpu::H264_QUALITY,
             mp4::cpu::H265_QUALITY,
             mp4::cpu::AV1_QUALITY,

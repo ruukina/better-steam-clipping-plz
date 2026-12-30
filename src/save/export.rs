@@ -248,6 +248,9 @@ fn save(
             run(&mut command, 0.0, from)?;
         }
         let mut command = ffmpeg.command();
+        if let Kind::Mp4 { encoder, .. } = output.kind {
+            command.args(encoder.device_args());
+        }
         command.args(input_args(&output.span)).arg(playlist);
         if output.kind == Kind::Gif {
             command.arg("-i").arg(palette);
@@ -388,8 +391,10 @@ fn video_filter(output: &Output) -> String {
     if !options.is_empty() {
         filter += &format!(",scale={}", options.join(":"));
     }
-    if output.kind != Kind::Gif {
-        filter += ",format=yuv420p";
+    match output.kind {
+        Kind::Mp4 { encoder, .. } => filter += &format!(",{}", encoder.frame_filter()),
+        Kind::WebP(_) => filter += ",format=yuv420p",
+        Kind::Gif => {}
     }
     filter
 }

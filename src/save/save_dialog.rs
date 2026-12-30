@@ -242,8 +242,8 @@ impl Settings {
         self.active(tools, source)
             && self.codec(tools, source) == Some(Codec::H264)
             && tools.ready().is_some_and(|ffmpeg| {
-                ffmpeg.too_large_for_gpu(Codec::H264, dimensions)
-                    && ffmpeg.encoder(Codec::H265, dimensions) == Some(Encoder::Nvidia(Codec::H265))
+                ffmpeg.size_needs_cpu(Codec::H264, dimensions)
+                    && (ffmpeg.encoder(Codec::H265, dimensions)).is_some_and(Encoder::on_gpu)
             })
     }
 
@@ -327,8 +327,8 @@ impl Tools {
         let name = codec_name(codec);
         let encoder = (self.ready()).and_then(|ffmpeg| ffmpeg.encoder(codec, dimensions));
         match encoder {
-            Some(Encoder::Nvidia(_)) => format!("{name} (GPU)"),
-            Some(Encoder::Cpu(_)) => format!("{name} (CPU)"),
+            Some(encoder) if encoder.on_gpu() => format!("{name} (GPU)"),
+            Some(_) => format!("{name} (CPU)"),
             None => name.to_owned(),
         }
     }
