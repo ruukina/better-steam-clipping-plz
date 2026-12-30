@@ -13,6 +13,7 @@ use crate::dialog;
 use crate::export::{Export, Kind, Output, Size, Span, Status};
 use crate::ffmpeg::{CODECS, Codec, Encoder, Ffmpeg, Quality};
 use crate::file_name::{self, FileName};
+use crate::output_config::{gif, mp4, webp};
 use crate::recording::Recording;
 use crate::text::tr;
 
@@ -43,37 +44,30 @@ impl Format {
         }
     }
 
+    /// Whether it is checked each time the dialog opens.
+    fn checked(self) -> bool {
+        match self {
+            Format::Mp4 => mp4::CHECKED,
+            Format::WebP => webp::CHECKED,
+            Format::Gif => gif::CHECKED,
+        }
+    }
+
     /// Largest first.
     fn sizes(self) -> &'static [Size] {
         match self {
-            Format::Mp4 => &[
-                Size::Original,
-                Size::Height(2160),
-                Size::Height(1440),
-                Size::Height(1080),
-                Size::Height(720),
-            ],
-            Format::WebP => &[
-                Size::Width(1280),
-                Size::Width(800),
-                Size::Width(640),
-                Size::Width(500),
-            ],
-            Format::Gif => &[
-                Size::Width(800),
-                Size::Width(640),
-                Size::Width(500),
-                Size::Width(320),
-            ],
+            Format::Mp4 => mp4::SIZES,
+            Format::WebP => webp::SIZES,
+            Format::Gif => gif::SIZES,
         }
     }
 
     /// Highest first.
     fn frame_rates(self) -> &'static [u32] {
         match self {
-            Format::Mp4 => &[60, 30],
-            Format::WebP => &[30, 24, 15, 12],
-            Format::Gif => &[20, 15, 12, 10],
+            Format::Mp4 => mp4::FRAME_RATES,
+            Format::WebP => webp::FRAME_RATES,
+            Format::Gif => gif::FRAME_RATES,
         }
     }
 }
@@ -163,6 +157,39 @@ struct Settings {
 }
 
 impl Settings {
+    fn new(format: Format) -> Self {
+        let enabled = format.checked();
+        match format {
+            Format::Mp4 => Self {
+                format,
+                enabled,
+                chosen_size: mp4::DEFAULT_SIZE,
+                chosen_frame_rate: mp4::DEFAULT_FRAME_RATE,
+                quality: Some(mp4::DEFAULT_QUALITY),
+                chosen_codec: Some(mp4::DEFAULT_CODEC),
+                sound: Some(mp4::DEFAULT_SOUND),
+            },
+            Format::WebP => Self {
+                format,
+                enabled,
+                chosen_size: webp::DEFAULT_SIZE,
+                chosen_frame_rate: webp::DEFAULT_FRAME_RATE,
+                quality: Some(webp::DEFAULT_QUALITY),
+                chosen_codec: None,
+                sound: None,
+            },
+            Format::Gif => Self {
+                format,
+                enabled,
+                chosen_size: gif::DEFAULT_SIZE,
+                chosen_frame_rate: gif::DEFAULT_FRAME_RATE,
+                quality: None,
+                chosen_codec: None,
+                sound: None,
+            },
+        }
+    }
+
     /// If the chosen size is larger than the source, the largest size that is not.
     fn size(&self, source: &Source) -> Size {
         let sizes = self.format.sizes();
@@ -497,35 +524,7 @@ impl SaveDialog {
             name_focused: false,
             checked: Vec::new(),
             existing: ExistingFiles::default(),
-            settings: [
-                Settings {
-                    format: Format::Mp4,
-                    enabled: true,
-                    chosen_size: Size::Original,
-                    chosen_frame_rate: 60,
-                    quality: Some(Quality::High),
-                    chosen_codec: Some(Codec::H264),
-                    sound: Some(true),
-                },
-                Settings {
-                    format: Format::WebP,
-                    enabled: false,
-                    chosen_size: Size::Width(800),
-                    chosen_frame_rate: 24,
-                    quality: Some(Quality::Medium),
-                    chosen_codec: None,
-                    sound: None,
-                },
-                Settings {
-                    format: Format::Gif,
-                    enabled: false,
-                    chosen_size: Size::Width(500),
-                    chosen_frame_rate: 12,
-                    quality: None,
-                    chosen_codec: None,
-                    sound: None,
-                },
-            ],
+            settings: FORMATS.map(Settings::new),
             folder: None,
             folder_dialog: None,
             confirm: Confirm::default(),
@@ -553,7 +552,7 @@ impl SaveDialog {
     pub fn open(&mut self, clip_count: usize, frame_rate: Option<f64>) {
         self.open = true;
         for settings in &mut self.settings {
-            settings.enabled = settings.format == Format::Mp4;
+            settings.enabled = settings.format.checked();
         }
         self.source.frame_rate = frame_rate;
         self.checked = vec![true; clip_count];
@@ -1172,21 +1171,33 @@ mod tests {
 
     #[test]
     fn sizes_do_not_exceed_the_recording() {
-        let [mut mp4, webp, _] = SaveDialog::with_tools(Tools::Missing).settings;
+        let [mut mp4, mut webp, _] = FORMATS.map(Settings::new);
         mp4.chosen_size = Size::Height(1440);
         assert_eq!(mp4.size(&source(3840, 2160, 60.0)), Size::Height(1440));
         assert_eq!(mp4.size(&source(1920, 1080, 60.0)), Size::Original);
         assert_eq!(mp4.size(&Source::default()), Size::Height(1440));
         assert!(source(3840, 2160, 60.0).allows_size(Size::Height(2160)));
-        assert_eq!(webp.size(&source(720, 480, 60.0)), Size::Width(640));
-        assert_eq!(webp.size(&source(400, 300, 60.0)), Size::Width(500));
+        let [
+            largest @ Size::Width(_),
+            next @ Size::Width(width),
+            ..,
+            smallest,
+        ] = webp::SIZES
+        else {
+            panic!("WebP needs more sizes");
+        };
+        webp.chosen_size = *largest;
+        assert_eq!(webp.size(&source(*width, 480, 60.0)), *next);
+        assert_eq!(webp.size(&source(1, 1, 60.0)), *smallest);
     }
 
     #[test]
     fn unusable_codecs_and_formats_are_not_used() {
         let nvidia = Encoder::Nvidia(Codec::H265);
         let tools = Tools::Ready(Ffmpeg::with_encoders(&[nvidia]));
-        let [mp4, webp, _] = SaveDialog::with_tools(Tools::Missing).settings;
+        let [mut mp4, mut webp, _] = FORMATS.map(Settings::new);
+        (mp4.enabled, webp.enabled) = (true, false);
+        mp4.chosen_codec = Some(Codec::H264);
         let source = Source::default();
         assert_eq!(mp4.codec(&tools, &source), Some(Codec::H265));
         assert!(mp4.active(&tools, &source) && !webp.active(&tools, &source));
@@ -1198,7 +1209,8 @@ mod tests {
     #[test]
     fn keeps_recorded_frames_unless_the_rate_is_lowered() {
         let tools = Tools::Ready(Ffmpeg::with_encoders(&[Encoder::Cpu(Codec::H264)]));
-        let [mut mp4, _, gif] = SaveDialog::with_tools(Tools::Missing).settings;
+        let [mut mp4, _, gif] = FORMATS.map(Settings::new);
+        mp4.chosen_frame_rate = 60;
         let span = Span {
             recording_start: 0.0,
             start: 0.0,
@@ -1220,7 +1232,7 @@ mod tests {
         assert_eq!(rate(&mp4, 120.0), Some(60));
         mp4.chosen_frame_rate = 30;
         assert_eq!(rate(&mp4, 61.0), Some(30));
-        assert_eq!(rate(&gif, 61.0), Some(12));
+        assert_eq!(rate(&gif, 61.0), Some(gif::DEFAULT_FRAME_RATE));
     }
 
     #[test]
@@ -1229,7 +1241,10 @@ mod tests {
         let cpu = CODECS.map(Encoder::Cpu);
         let tools = Tools::Ready(Ffmpeg::with_encoders(&[gpu, cpu].concat()));
         let wide = source(5120, 1440, 60.0);
-        let [mut mp4, _, _] = SaveDialog::with_tools(Tools::Missing).settings;
+        let mut mp4 = Settings::new(Format::Mp4);
+        mp4.enabled = true;
+        mp4.chosen_size = Size::Original;
+        mp4.chosen_codec = Some(Codec::H264);
         assert!(mp4.slow_h264(&tools, &wide));
         assert!(!mp4.slow_h264(&tools, &source(3440, 1440, 60.0)));
         assert!(!mp4.slow_h264(&Tools::Ready(Ffmpeg::with_encoders(&cpu)), &wide));
@@ -1265,23 +1280,24 @@ mod tests {
     }
 
     #[test]
-    fn only_mp4_is_checked_when_opened() {
+    fn opening_resets_only_which_formats_are_checked() {
         let mut dialog = SaveDialog::with_tools(Tools::Missing);
         let enabled = |dialog: &SaveDialog| dialog.settings.each_ref().map(|s| s.enabled);
         dialog.open(1, None);
-        assert_eq!(enabled(&dialog), [true, false, false]);
+        assert_eq!(enabled(&dialog), FORMATS.map(Format::checked));
         for settings in &mut dialog.settings {
             settings.enabled = !settings.enabled;
         }
         dialog.settings[0].chosen_frame_rate = 30;
         dialog.open(1, None);
-        assert_eq!(enabled(&dialog), [true, false, false]);
+        assert_eq!(enabled(&dialog), FORMATS.map(Format::checked));
         assert_eq!(dialog.settings[0].chosen_frame_rate, 30);
     }
 
     #[test]
     fn frame_rates_keep_every_recorded_frame() {
-        let [mp4, webp, _] = SaveDialog::with_tools(Tools::Missing).settings;
+        let [mut mp4, mut webp, _] = FORMATS.map(Settings::new);
+        (mp4.chosen_frame_rate, webp.chosen_frame_rate) = (60, 24);
         assert_eq!(mp4.frame_rate(&source(1, 1, 60.0)), 60);
         assert_eq!(mp4.frame_rate(&source(1, 1, 45.0)), 60);
         assert_eq!(mp4.frame_rate(&source(1, 1, 31.0)), 30);

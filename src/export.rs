@@ -9,6 +9,7 @@ use std::thread::JoinHandle;
 use eframe::egui;
 
 use crate::ffmpeg::{Encoder, Ffmpeg, Quality, strings};
+use crate::output_config::{SCALER, gif, webp};
 use crate::playlist::{self, PlaylistDir};
 use crate::text::tr;
 
@@ -380,7 +381,7 @@ fn video_filter(output: &Output) -> String {
         _ => "",
     };
     let options: Vec<String> = scale
-        .map(|scale| format!("{scale}:flags=lanczos"))
+        .map(|scale| format!("{scale}:flags={SCALER}"))
         .into_iter()
         .chain((!color.is_empty()).then(|| color.to_owned()))
         .collect();
@@ -396,8 +397,9 @@ fn video_filter(output: &Output) -> String {
 /// Arguments that make the palette of a GIF. `[frames]` gives the frames used to count progress.
 fn palette_args(output: &Output) -> Vec<String> {
     let filter = format!(
-        "{},split[colors][frames];[colors]palettegen[palette]",
-        video_filter(output)
+        "{},split[colors][frames];[colors]palettegen=max_colors={}[palette]",
+        video_filter(output),
+        gif::COLORS
     );
     let mut args = strings(&["-filter_complex"]);
     args.push(filter);
@@ -419,7 +421,7 @@ fn palette_args(output: &Output) -> Vec<String> {
 fn output_args(output: &Output) -> Vec<String> {
     let mut filter = video_filter(output);
     if output.kind == Kind::Gif {
-        filter += "[frames];[frames][1:v]paletteuse";
+        filter += &format!("[frames];[frames][1:v]paletteuse=dither={}", gif::DITHER);
     }
     filter += "[video]";
     let mut args = strings(&["-filter_complex", &filter, "-map", "[video]"]);
@@ -452,16 +454,15 @@ fn output_args(output: &Output) -> Vec<String> {
             ]));
         }
         Kind::WebP(quality) => {
-            let quality = ["85", "70", "50"][quality as usize];
             args.extend(strings(&[
                 "-c:v",
                 "libwebp",
                 "-preset",
-                "picture",
+                webp::PRESET,
                 "-compression_level",
-                "3",
+                &webp::COMPRESSION_LEVEL.to_string(),
                 "-q:v",
-                quality,
+                &webp::QUALITY[quality as usize].to_string(),
                 "-loop",
                 "0",
                 "-f",
@@ -517,7 +518,8 @@ mod tests {
         output.size = Size::Height(720);
         assert_eq!(
             video_filter(&output),
-            "[0:v:0]trim=start=0:end=2.500000,setpts=PTS-STARTPTS,fps=30,scale=-2:720:flags=lanczos,format=yuv420p"
+            "[0:v:0]trim=start=0:end=2.500000,setpts=PTS-STARTPTS,fps=30,scale=-2:720:flags=SCALER,format=yuv420p"
+                .replace("SCALER", SCALER)
         );
     }
 

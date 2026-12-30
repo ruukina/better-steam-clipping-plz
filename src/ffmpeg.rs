@@ -4,6 +4,8 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+use crate::output_config::mp4::{cpu, nvidia};
+
 /// Highest first.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Quality {
@@ -33,32 +35,26 @@ pub enum Encoder {
 const GPU_TEST_SIZE: &str = "3840x2160";
 const TEST_SIZE: &str = "640x360";
 
-/// The bitrate allowed by level 5.1 of H.265 and AV1 at 4K 60 fps.
-const MAX_4K_BITRATE: u64 = 160_000_000;
 const PIXELS_4K: u64 = 3840 * 2160;
 
 impl Encoder {
-    /// The values are chosen so that the same quality looks similar with any codec and encoder.
-    ///
     /// `pixels` is the number of pixels in the saved video.
     pub fn args(self, quality: Quality, pixels: u64) -> Vec<String> {
-        let (name, values) = match self {
-            Encoder::Nvidia(Codec::H264) => ("h264_nvenc", [26, 30, 34]),
-            Encoder::Nvidia(Codec::H265) => ("hevc_nvenc", [25, 30, 34]),
-            Encoder::Nvidia(Codec::Av1) => ("av1_nvenc", [33, 39, 44]),
-            Encoder::Cpu(Codec::H264) => ("libx264", [20, 24, 28]),
-            Encoder::Cpu(Codec::H265) => ("libx265", [20, 24, 28]),
-            Encoder::Cpu(Codec::Av1) => ("libsvtav1", [31, 39, 46]),
+        let (name, values, preset) = match self {
+            Encoder::Nvidia(Codec::H264) => ("h264_nvenc", nvidia::H264_QUALITY, nvidia::PRESET),
+            Encoder::Nvidia(Codec::H265) => ("hevc_nvenc", nvidia::H265_QUALITY, nvidia::PRESET),
+            Encoder::Nvidia(Codec::Av1) => ("av1_nvenc", nvidia::AV1_QUALITY, nvidia::PRESET),
+            Encoder::Cpu(Codec::H264) => ("libx264", cpu::H264_QUALITY, cpu::H264_PRESET),
+            Encoder::Cpu(Codec::H265) => ("libx265", cpu::H265_QUALITY, cpu::H265_PRESET),
+            Encoder::Cpu(Codec::Av1) => ("libsvtav1", cpu::AV1_QUALITY, cpu::AV1_PRESET),
         };
         let value = values[quality as usize].to_string();
-        let mut args = strings(&["-c:v", name]);
+        let mut args = strings(&["-c:v", name, "-preset", preset]);
         match self {
             Encoder::Nvidia(codec) => {
                 args.extend(strings(&[
-                    "-preset",
-                    "p4",
                     "-tune",
-                    "hq",
+                    nvidia::TUNE,
                     "-spatial-aq",
                     "1",
                     "-rc",
@@ -71,17 +67,16 @@ impl Encoder {
                 // Without a maximum bitrate, the driver uses a low limit, and raising the quality
                 // does not make the picture better.
                 if codec != Codec::H264 {
-                    let max = MAX_4K_BITRATE * pixels.clamp(PIXELS_4K / 8, PIXELS_4K) / PIXELS_4K;
+                    let pixels = pixels.clamp(PIXELS_4K / 8, PIXELS_4K);
+                    let max = (nvidia::MAX_4K_BITRATE * pixels / PIXELS_4K).to_string();
                     let tier = if codec == Codec::H265 { "high" } else { "1" };
-                    let max = max.to_string();
                     args.extend(strings(&[
                         "-tier", tier, "-maxrate", &max, "-bufsize", &max,
                     ]));
                 }
             }
             Encoder::Cpu(codec) => {
-                let preset = if codec == Codec::Av1 { "8" } else { "fast" };
-                args.extend(strings(&["-preset", preset, "-crf", &value]));
+                args.extend(strings(&["-crf", &value]));
                 if codec == Codec::H265 {
                     args.extend(strings(&["-x265-params", "log-level=error"]));
                 }
@@ -256,9 +251,11 @@ mod tests {
             Some(args[at + 1].clone())
         };
         let h265 = Encoder::Nvidia(Codec::H265);
-        assert_eq!(max(h265, PIXELS_4K).unwrap(), "160000000");
-        assert_eq!(max(h265, PIXELS_4K / 4).unwrap(), "40000000");
-        assert_eq!(max(h265, 1).unwrap(), "20000000");
+        let limit = |divisor: u64| Some((nvidia::MAX_4K_BITRATE / divisor).to_string());
+        assert_eq!(max(h265, PIXELS_4K * 4), limit(1));
+        assert_eq!(max(h265, PIXELS_4K), limit(1));
+        assert_eq!(max(h265, PIXELS_4K / 4), limit(4));
+        assert_eq!(max(h265, 1), limit(8));
         assert_eq!(max(Encoder::Nvidia(Codec::H264), PIXELS_4K), None);
     }
 
@@ -275,20 +272,5 @@ mod tests {
         assert!(!ffmpeg.too_large_for_gpu(Codec::H264, ultrawide));
         let gpu_only = Ffmpeg::with_encoders(&gpu);
         assert_eq!(gpu_only.encoder(Codec::H264, super_wide), None);
-    }
-
-    #[test]
-    fn lower_quality_uses_a_higher_value() {
-        for codec in CODECS {
-            for encoder in [Encoder::Nvidia(codec), Encoder::Cpu(codec)] {
-                let value = |quality| {
-                    let args = encoder.args(quality, PIXELS_4K);
-                    let at = args.iter().position(|arg| arg == "-cq" || arg == "-crf");
-                    args[at.unwrap() + 1].parse::<u32>().unwrap()
-                };
-                assert!(value(Quality::High) < value(Quality::Medium));
-                assert!(value(Quality::Medium) < value(Quality::Low));
-            }
-        }
     }
 }

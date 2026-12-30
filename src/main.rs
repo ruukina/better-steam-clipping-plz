@@ -18,6 +18,7 @@ mod library;
 mod menu;
 mod mpv_render;
 mod notice;
+mod output_config;
 mod player;
 mod playlist;
 mod recording;
