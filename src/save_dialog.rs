@@ -9,6 +9,7 @@ use eframe::egui;
 use eframe::egui::text::CCursorRange;
 
 use crate::confirm::Confirm;
+use crate::dialog;
 use crate::export::{Export, Kind, Output, Size, Span, Status};
 use crate::ffmpeg::{CODECS, Codec, Encoder, Ffmpeg, Quality};
 use crate::file_name::{self, FileName};
@@ -435,7 +436,7 @@ impl Widths {
             file,
             file,
         ];
-        let buttons = fit(CLOSE_WIDTH, button, &[tr.cancel])
+        let buttons = fit(dialog::BUTTON_WIDTH, button, &[tr.cancel])
             + fit(SAVE_WIDTH, button, &[&(tr.save_files)(30)])
             + fit(0.0, 0.0, &[tr.slow_h264, tr.ffmpeg_not_found]);
 
@@ -455,8 +456,7 @@ impl Widths {
     }
 }
 
-/// Least width of the `Cancel` and `Close` buttons and of the save button.
-const CLOSE_WIDTH: f32 = 96.0;
+/// Least width of the save button.
 const SAVE_WIDTH: f32 = 120.0;
 
 /// How often to check again for files with the same name.
@@ -587,29 +587,26 @@ impl SaveDialog {
         }
 
         let folder = self.folder.clone().or(default_folder);
-        let frame = egui::Frame::popup(&ctx.global_style()).inner_margin(16);
-        let modal = egui::Modal::new(egui::Id::unique("save"))
-            .frame(frame)
-            .show(ctx, |ui| {
-                let widths = Widths::new(ui);
-                ui.set_width(widths.window);
-                ui.heading(tr().save);
-                ui.add_space(8.0);
-                ui.add_enabled_ui(self.saving.is_none(), |ui| {
-                    self.name_row(ui, &widths);
-                    self.folder_row(ui, &widths, window, folder.as_deref());
-                    ui.add_space(10.0);
-                    self.settings_table(ui, &widths);
-                });
-                ui.separator();
-                self.clip_table(ui, &widths, clips, folder.as_deref());
-                ui.separator();
-                if self.saving.is_some() {
-                    self.progress(ui)
-                } else {
-                    self.buttons(ui, clips, folder.as_deref())
-                }
+        let modal = dialog::modal(ctx, "save", |ui| {
+            let widths = Widths::new(ui);
+            ui.set_width(widths.window);
+            ui.heading(tr().save);
+            ui.add_space(8.0);
+            ui.add_enabled_ui(self.saving.is_none(), |ui| {
+                self.name_row(ui, &widths);
+                self.folder_row(ui, &widths, window, folder.as_deref());
+                ui.add_space(10.0);
+                self.settings_table(ui, &widths);
             });
+            ui.separator();
+            self.clip_table(ui, &widths, clips, folder.as_deref());
+            ui.separator();
+            if self.saving.is_some() {
+                self.progress(ui)
+            } else {
+                self.buttons(ui, clips, folder.as_deref())
+            }
+        });
         let running = self
             .saving
             .as_ref()
@@ -706,7 +703,8 @@ impl SaveDialog {
                 .add_enabled(self.folder_dialog.is_none(), change)
                 .clicked()
             {
-                self.folder_dialog = Some(pick_folder(ui.ctx().clone(), window, folder));
+                self.folder_dialog =
+                    Some(dialog::pick_folder(ui.ctx().clone(), window, None, folder));
             }
         });
     }
@@ -853,7 +851,7 @@ impl SaveDialog {
 
         let mut cancel = false;
         ui.horizontal(|ui| {
-            cancel = ui.add(close_button(tr().cancel)).clicked();
+            cancel = ui.add(dialog::button(tr().cancel)).clicked();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let enabled = !files.is_empty()
                     && has_name
@@ -931,7 +929,7 @@ impl SaveDialog {
         let mut close = false;
         ui.horizontal(|ui| {
             if saving.finished() {
-                close = ui.add(close_button(tr().close)).clicked();
+                close = ui.add(dialog::button(tr().close)).clicked();
                 let failed = saving.count(|status| matches!(status, Status::Failed(_)));
                 ui.label((tr().saved_files)(done));
                 if failed > 0 {
@@ -940,7 +938,7 @@ impl SaveDialog {
                     ui.label(tr().saving_canceled);
                 }
             } else {
-                if ui.add(close_button(tr().cancel)).clicked() {
+                if ui.add(dialog::button(tr().cancel)).clicked() {
                     saving.export.cancel();
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -951,10 +949,6 @@ impl SaveDialog {
         });
         close
     }
-}
-
-fn close_button(text: &str) -> egui::Button<'_> {
-    egui::Button::new(text).min_size(egui::vec2(CLOSE_WIDTH, 26.0))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1081,28 +1075,6 @@ fn choice<T: Copy + PartialEq>(
             }
         });
     picked
-}
-
-/// Opens the folder dialog at `start`.
-fn pick_folder(
-    ctx: egui::Context,
-    window: &eframe::Frame,
-    start: Option<&Path>,
-) -> Receiver<Option<PathBuf>> {
-    let mut dialog = rfd::FileDialog::new();
-    if cfg!(windows) {
-        // Otherwise it opens in a corner of the screen away from the app, and can hide behind it.
-        dialog = dialog.set_parent(window);
-    }
-    if let Some(start) = start.filter(|start| start.is_dir()) {
-        dialog = dialog.set_directory(start);
-    }
-    let (sender, receiver) = channel();
-    std::thread::spawn(move || {
-        let _ = sender.send(dialog.pick_folder());
-        ctx.request_repaint();
-    });
-    receiver
 }
 
 /// One cell of a table. The width does not depend on the content, so columns line up across rows.

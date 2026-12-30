@@ -2,22 +2,31 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod about;
 mod app;
 #[cfg(not(windows))]
 mod app_menu;
+#[cfg(not(windows))]
 mod cli;
 mod confirm;
+mod dialog;
 mod editor;
 mod export;
 mod ffmpeg;
 mod file_name;
 mod library;
+mod menu;
 mod mpv_render;
+mod notice;
 mod player;
 mod playlist;
 mod recording;
+mod registration;
 mod save_dialog;
+mod settings;
 mod shortcuts;
+#[cfg(windows)]
+mod start_menu;
 mod steam;
 mod steam_library;
 mod steam_markers;
@@ -32,22 +41,20 @@ use eframe::egui;
 const NAME: &str = "Better Steam Clipping Plz";
 const ICON: &[u8] = include_bytes!("../assets/icon/256.png");
 
+/// Keeps a console window from opening for a program that the app runs.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 fn main() -> eframe::Result {
-    let mut args = std::env::args_os().skip(1).collect();
-    let language = cli::take_language(&mut args);
-    // Steam's settings are not read if the language is given or only the help is shown.
-    let steam_language = if language.is_some() || cli::wants_help(&args) {
-        None
-    } else {
-        steam::language()
-    };
-    text::init(language.as_deref(), steam_language.as_deref());
-    let folder = match cli::parse(language.as_deref(), args) {
-        cli::Request::Open(folder) => folder,
-        cli::Request::Run(command) => std::process::exit(cli::run(command)),
-    };
-    // The playlist is made in another folder, so the path of the video must be absolute.
-    let folder = folder.map(|folder| std::path::absolute(&folder).unwrap_or(folder.into()));
+    let language = settings::language();
+    text::set_language(language.as_deref(), steam::language().as_deref());
+    #[cfg(not(windows))]
+    {
+        let args: Vec<_> = std::env::args_os().skip(1).collect();
+        if !args.is_empty() {
+            std::process::exit(cli::run(&args));
+        }
+    }
     // Steam sets this when it starts the app from Big Picture.
     let big_picture = std::env::var_os("SteamGamepadUI").is_some_and(|value| value == "1");
     let mut viewport = egui::ViewportBuilder::default()
@@ -73,7 +80,7 @@ fn main() -> eframe::Result {
     eframe::run_native(
         NAME,
         options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc, folder, big_picture)?))),
+        Box::new(|cc| Ok(Box::new(app::App::new(cc, language, big_picture)?))),
     )
 }
 

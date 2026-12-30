@@ -3,22 +3,28 @@
 use std::collections::HashMap;
 use std::error::Error;
 use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
 
+use crate::about::About;
 use crate::confirm::Confirm;
+use crate::dialog;
 use crate::editor::{CannotAdd, Clip, Editor, MAX_CLIPS, Marker};
 use crate::export::Span;
 use crate::format_time;
 use crate::library::{Change, Library};
+use crate::menu::{self, Choice};
+use crate::notice::Notice;
 use crate::player::Player;
 use crate::recording::Recording;
+use crate::registration::Registration;
 use crate::save_dialog::{ClipRow, SaveDialog};
-use crate::text::tr;
+use crate::text::{self, tr};
 use crate::timeline::Timeline;
-use crate::title_bar;
 use crate::track_bar::{self, Action, Drag};
+use crate::{settings, steam, title_bar};
 
 /// Width of the video area at the start, if the screen is large enough.
 const VIDEO_WIDTH: f32 = 1472.0;
@@ -112,6 +118,13 @@ pub struct App {
     /// The clips when the save dialog was opened. They stay visible even if the video files
     /// disappear while saving.
     save_clips: Vec<ClipRow>,
+    registration: Registration,
+    about: About,
+    notice: Notice,
+    /// The system's dialog for choosing a folder of recordings.
+    folder_dialog: Option<Receiver<Option<PathBuf>>>,
+    /// The code of the language chosen by the user. `None` follows Steam.
+    language: Option<String>,
     /// Width of the row of playback buttons. It depends on the language.
     controls_width: f32,
     /// Number of passes drawn before the first window size is set. `None` afterwards.
@@ -144,7 +157,8 @@ impl eframe::App for App {
         self.zoom_for_big_picture(ui.ctx());
         // Clicking outside closes a drop-down before the click is handled, so check this first.
         let choosing = egui::Popup::is_any_open(ui.ctx());
-        self.title_bar(ui);
+        self.open_chosen_folder(ui.ctx());
+        self.title_bar(ui, frame);
 
         let max_width = ui.available_width() - self.controls_width.max(MIN_CONTROLS_WIDTH);
         // The row of buttons at the bottom sets the bottom margin.
@@ -177,6 +191,9 @@ impl eframe::App for App {
         egui::Panel::bottom("controls").show(ui, |ui| self.controls(ui));
 
         self.show_save_dialog(ui.ctx(), frame);
+        self.about.show(ui.ctx());
+        self.registration.show(ui.ctx(), &mut self.notice);
+        self.notice.show(ui.ctx());
 
         let video = ui.available_rect_before_wrap();
         self.fit_window(ui.ctx(), video.size());
@@ -211,11 +228,11 @@ impl eframe::App for App {
 }
 
 impl App {
-    /// With `folder`, shows the videos in that folder instead of the folder set in Steam.
+    /// `language` is the code of the language chosen by the user.
     /// With `big_picture`, the window is open in full screen.
     pub fn new(
         cc: &eframe::CreationContext<'_>,
-        folder: Option<PathBuf>,
+        language: Option<String>,
         big_picture: bool,
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
         cc.egui_ctx.set_theme(egui::Theme::Dark);
@@ -224,7 +241,7 @@ impl App {
             style.interaction.selectable_labels = false;
         });
         Ok(Self {
-            library: Library::new(&cc.egui_ctx, folder),
+            library: Library::new(&cc.egui_ctx),
             player: Player::new(cc)?,
             current: None,
             editors: HashMap::new(),
@@ -237,6 +254,11 @@ impl App {
             revealed_clip: None,
             save_dialog: SaveDialog::new(&cc.egui_ctx),
             save_clips: Vec::new(),
+            registration: Registration::new(),
+            about: About::default(),
+            notice: Notice::default(),
+            folder_dialog: None,
+            language,
             controls_width: 0.0,
             layout_passes: (!big_picture).then_some(0),
             big_picture,
@@ -282,14 +304,45 @@ impl App {
         self.editors.get_mut(self.current.as_ref()?)
     }
 
-    /// The title bar, with the account at the left.
-    fn title_bar(&mut self, ui: &mut egui::Ui) {
-        let has_accounts = self.library.has_accounts();
-        let enabled = !self.save_dialog.is_open();
-        let mut accounts = |ui: &mut egui::Ui| {
-            ui.add_enabled_ui(enabled, |ui| self.library.show_accounts(ui));
+    /// Whether a dialog covers the main screen.
+    fn dialog_open(&self) -> bool {
+        self.save_dialog.is_open() || self.registration.is_asking() || self.about.is_open()
+    }
+
+    /// The title bar, with the menu and the account at the left.
+    fn title_bar(&mut self, ui: &mut egui::Ui, window: &eframe::Frame) {
+        let enabled = !self.dialog_open();
+        let state = menu::State {
+            can_open_folder: self.folder_dialog.is_none(),
+            in_folder: self.library.in_folder(),
+            can_register: !self.registration.is_busy(),
+            language: self.language.as_deref(),
         };
-        let moving = title_bar::show(ui, has_accounts.then_some(&mut accounts));
+        let mut choice = None;
+        let moving = title_bar::show(ui, |ui| {
+            ui.add_enabled_ui(enabled, |ui| {
+                choice = menu::show(ui, &state);
+                if self.library.has_accounts() {
+                    self.library.show_accounts(ui);
+                }
+            });
+        });
+        match choice {
+            Some(Choice::OpenFolder) => {
+                let title = Some(tr().choose_folder);
+                let start = self.library.folder();
+                let dialog = dialog::pick_folder(ui.ctx().clone(), window, title, start);
+                self.folder_dialog = Some(dialog);
+            }
+            Some(Choice::LeaveFolder) => self.library.leave_folder(ui.ctx()),
+            Some(Choice::Register(action, place)) => {
+                self.notice.clear();
+                self.registration.start(action, place, ui.ctx());
+            }
+            Some(Choice::Language(code)) => self.set_language(code, ui.ctx()),
+            Some(Choice::About) => self.about.open(),
+            None => {}
+        }
         if moving {
             // On Linux, the system does not tell the app that the mouse was released while it moves
             // the window.
@@ -300,6 +353,33 @@ impl App {
                 modifiers: egui::Modifiers::NONE,
             });
             ui.ctx().request_repaint();
+        }
+    }
+
+    /// Opens the folder chosen in the system's dialog.
+    fn open_chosen_folder(&mut self, ctx: &egui::Context) {
+        if let Some(dialog) = &self.folder_dialog
+            && let Ok(choice) = dialog.try_recv()
+        {
+            self.folder_dialog = None;
+            if let Some(folder) = choice {
+                self.library.open_folder(folder, ctx);
+            }
+        }
+    }
+
+    /// Changes the language and remembers it. `None` follows Steam.
+    fn set_language(&mut self, code: Option<&str>, ctx: &egui::Context) {
+        self.language = code.map(str::to_owned);
+        text::set_language(code, steam::language().as_deref());
+        if let Err(message) = settings::set_language(code) {
+            self.notice.set(message);
+        }
+        // The list and the markers contain texts of the previous language.
+        self.library.reload(ctx);
+        if let Some(manifest) = &self.current {
+            let steam = self.library.steam_dir();
+            self.player.reload_steam_markers(manifest, steam.as_deref());
         }
     }
 
@@ -533,7 +613,7 @@ impl App {
         ui.add_space(8.0);
 
         let current = self.held_step.as_ref().map(|held| held.step);
-        let mut held = held_arrow_key(ui.ctx(), current).filter(|_| !self.save_dialog.is_open());
+        let mut held = held_arrow_key(ui.ctx(), current).filter(|_| !self.dialog_open());
         for (face, step, hint) in [
             (
                 Face::Keyframe(Direction::Back),
@@ -680,7 +760,7 @@ impl App {
     }
 
     fn toggle_with_space(&mut self, ctx: &egui::Context) {
-        if self.save_dialog.is_open() {
+        if self.dialog_open() {
             return;
         }
         // A widget with keyboard focus would take the space bar and the arrow keys for itself.
@@ -698,7 +778,7 @@ impl App {
 
     /// Clicking the video or the space around it is the same as pressing the space bar.
     fn toggle_with_click(&mut self, ui: &egui::Ui, video: egui::Rect) {
-        if self.save_dialog.is_open() || self.player.failed() {
+        if self.dialog_open() || self.player.failed() {
             return;
         }
         let Some(timeline) = self.player.timeline() else {
@@ -710,10 +790,10 @@ impl App {
         }
     }
 
-    /// Whether the shortcut was just pressed. Ignored while the save dialog is open, because text
-    /// is typed there.
+    /// Whether the shortcut was just pressed. Ignored while a dialog is open, because text can be
+    /// typed there.
     fn shortcut(&self, ctx: &egui::Context, key: egui::Key) -> bool {
-        !self.save_dialog.is_open()
+        !self.dialog_open()
             && ctx.input(|input| input.events.iter().any(|event| is_shortcut(event, key)))
     }
 

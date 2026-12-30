@@ -1,6 +1,31 @@
-use super::{MenuText, Text};
+use super::{CliText, MenuText, Text};
 
-// The app name ends with a vowel when read in Korean ("플리즈"), so it takes "는" and "를".
+/// Used on Windows.
+const START_MENU: MenuText = MenuText {
+    name: "시작 메뉴",
+    add_hint: "시작 메뉴에서 이 앱을 찾아 열 수 있게 합니다.",
+    remove_hint: "시작 메뉴에서 이 앱의 바로 가기를 지웁니다.",
+    add_title: "시작 메뉴에 등록",
+    remove_title: "시작 메뉴에서 등록 해제",
+    added: "시작 메뉴에 등록했습니다.",
+    updated: "이미 시작 메뉴에 있어서 새로 고쳤습니다.",
+    removed: "시작 메뉴에서 등록을 해제했습니다.",
+    absent: "시작 메뉴에 등록되어 있지 않습니다.",
+};
+
+/// Used on Linux.
+const APP_MENU: MenuText = MenuText {
+    name: "앱 메뉴",
+    add_hint: "데스크톱의 앱 메뉴에서 이 앱을 찾아 열 수 있게 합니다.",
+    remove_hint: "앱 메뉴에서 이 앱의 바로 가기를 지웁니다.",
+    add_title: "앱 메뉴에 등록",
+    remove_title: "앱 메뉴에서 등록 해제",
+    added: "앱 메뉴에 등록했습니다.",
+    updated: "이미 앱 메뉴에 있어서 새로 고쳤습니다.",
+    removed: "앱 메뉴에서 등록을 해제했습니다.",
+    absent: "앱 메뉴에 등록되어 있지 않습니다.",
+};
+
 pub const TEXT: Text = Text {
     refresh: "새로 고침",
     loading: "불러오는 중...",
@@ -90,72 +115,73 @@ pub const TEXT: Text = Text {
     video_files_not_found: "영상 파일을 찾을 수 없습니다.",
     file_exists: "같은 이름의 파일이 이미 있습니다.",
 
-    help_usage: |app| format!("사용법: {app} [옵션] [녹화 영상 폴더]"),
-    help_no_folder: "폴더를 적지 않으면 Steam에 설정된 폴더의 영상을 엽니다.",
-    help_options: "옵션:",
-    help_language_value: "<언어>",
-    help_language: |languages| {
-        format!("화면의 언어: {languages}\n정하지 않으면 Steam의 언어를 따릅니다.")
-    },
-    help_add_to_steam: "Steam 라이브러리에 이 앱을 추가합니다.",
-    help_remove_from_steam: "Steam 라이브러리에서 이 앱을 뺍니다.",
-    help_help: "이 도움말을 보여줍니다.",
-    unknown_language: |languages| format!("--lang에 쓸 수 있는 언어: {languages}"),
-    unknown_option: |option| {
-        format!("없는 옵션입니다: {option}\n쓸 수 있는 옵션은 --help에서 볼 수 있습니다.")
-    },
+    // Menu
+    open_folder: "다른 Steam 녹화 영상 폴더 열기...",
+    leave_folder: "내 Steam 녹화 영상으로 돌아가기",
+    choose_folder: "Steam 녹화 영상 폴더 선택",
+    add_app: "이 앱 등록",
+    remove_app: "이 앱 등록 해제",
+    steam_library: "Steam 라이브러리",
+    menu: if cfg!(windows) { START_MENU } else { APP_MENU },
+    language: "언어",
+    automatic: "자동",
+    about: "정보",
+    steam_add_hint: "이 앱을 Steam 외부 앱으로 추가합니다.",
+    steam_remove_hint: "이 앱을 Steam 외부 앱에서 제거합니다.",
 
-    menu: MenuText {
-        help_add: "앱 목록에 이 앱을 추가합니다.",
-        help_remove: "앱 목록에서 이 앱을 뺍니다.",
-        comment: "Steam 게임 녹화 영상에서 클립을 잘라 저장합니다",
-        added: |name| format!("앱 목록에 '{name}'를 추가했습니다."),
-        updated: |name| format!("'{name}'는 이미 앱 목록에 있어서 새로 고쳤습니다."),
-        removed: |name| format!("앱 목록에서 '{name}'를 뺐습니다."),
-        absent: |name| format!("'{name}'는 앱 목록에 없습니다."),
-        cannot_use_path: "앱 목록에서 쓸 수 없는 앱 경로입니다.",
-        home_not_found: "홈 폴더를 찾을 수 없습니다.",
-    },
-    only_on_linux: "Linux에서만 쓸 수 있습니다.",
-    press_enter: "닫으려면 Enter를 누르세요.",
+    // About
+    version: |version| format!("버전 {version}"),
+    unofficial: "Valve와 관계없는 비공식 앱입니다.",
+    made_by_claude: "이 앱은 100% Claude가 개발했습니다.",
+    license: "라이선스",
+    built_with: "사용한 것",
 
-    steam_added: |name| format!("Steam 라이브러리에 '{name}'를 추가했습니다."),
-    steam_moved: |name| format!("'{name}'는 이미 Steam 라이브러리에 있어서 경로만 바꿨습니다."),
-    steam_present: |name| format!("'{name}'는 이미 Steam 라이브러리에 있습니다."),
-    steam_removed: |name| format!("Steam 라이브러리에서 '{name}'를 뺐습니다."),
-    steam_absent: |name| format!("'{name}'는 Steam 라이브러리에 없습니다."),
+    // Adding and removing the app
+    working: "처리중",
+    try_again: "다시 시도",
+    app_comment: "Steam 게임 녹화 영상에서 클립을 잘라 저장합니다",
+    menu_failed: |error| format!("시작 메뉴를 바꿀 수 없습니다: {error}"),
+    menu_cannot_use_path: "앱 메뉴에서 쓸 수 없는 앱 경로입니다.",
+    home_not_found: "홈 폴더를 찾을 수 없습니다.",
+
+    steam_add_title: "Steam 라이브러리에 등록",
+    steam_remove_title: "Steam 라이브러리에서 등록 해제",
+    steam_added: "Steam 라이브러리에 등록했습니다.",
+    steam_moved: "이미 Steam 라이브러리에 있어서 앱의 경로만 바꿨습니다.",
+    steam_present: "이미 Steam 라이브러리에 있습니다.",
+    steam_removed: "Steam 라이브러리에서 등록을 해제했습니다.",
+    steam_absent: "Steam 라이브러리에 등록되어 있지 않습니다.",
     steam_running: "\
-Steam이 켜져 있습니다. Steam을 끄고 다시 실행하세요.
+Steam이 켜져 있습니다. Steam을 끄고 다시 시도하세요.
 
-Steam을 켜 둔 채로 하려면 Steam의 디버그 모드를 쓰면 됩니다.
+Steam을 켜 둔 채로 하려면 Steam의 디버그 모드가 필요합니다.
 디버그 모드에서는 이 PC의 모든 프로그램이 Steam을 조작할 수 있습니다.",
-    turn_on_debug: "디버그 모드를 켤까요?",
-    nothing_changed: "아무것도 바꾸지 않았습니다.",
-    restart_steam: "Steam을 다시 시작한 뒤 다시 실행하세요.",
+    turn_on_debug: "디버그 모드 켜기",
+    debug_turned_on: "디버그 모드를 켰습니다. Steam을 다시 시작한 뒤 다시 시도하세요.",
     debug_not_started: "\
 Steam이 켜져 있지만 디버그 모드가 아직 시작되지 않았습니다.
-Steam을 다시 시작한 뒤 다시 실행하세요.",
+Steam을 다시 시작한 뒤 다시 시도하세요.",
     debug_is_on: "\
-Steam이 디버그 모드입니다. 이 PC의 모든 프로그램이 Steam을 조작할 수 있습니다.
-DECKY LOADER 같은 도구는 디버그 모드가 꺼지면 동작하지 않습니다.",
-    turn_off_debug: "디버그 모드를 끌까요?",
-    debug_stays_on: "디버그 모드를 그대로 둡니다.",
+Steam의 디버그 모드가 켜져 있습니다. 더 필요하지 않으면 끄세요.
+Decky Loader 같은 도구를 쓰고 있다면 그대로 두세요.",
+    turn_off_debug: "디버그 모드 끄기",
+    keep_debug: "그대로 두고 닫기",
     debug_turns_off: "Steam을 다시 시작하면 디버그 모드가 꺼집니다.",
     no_account: "이 PC에서 Steam 계정을 찾을 수 없습니다.",
     no_account_folder: "Steam에 로그인한 계정의 폴더를 찾을 수 없습니다.",
-    sign_in: "Steam에 로그인한 뒤 다시 실행하세요.",
-    steam_just_started: "Steam이 방금 켜졌습니다. Steam을 끄고 다시 실행하세요.",
+    sign_in: "Steam에 로그인한 뒤 다시 시도하세요.",
+    steam_just_started: "Steam이 방금 켜졌습니다. Steam을 끄고 다시 시도하세요.",
     port_does_not_answer: |port| {
         format!(
             "{port} 포트는 열려 있지만 Steam이 답하지 않습니다.\n\
-             잠시 뒤에 다시 하거나, Steam을 끄고 다시 실행하세요."
+             잠시 뒤에 다시 하거나, Steam을 끄고 다시 시도하세요."
         )
     },
     connection_lost: |error| format!("Steam과 연결이 끊어졌습니다: {error}"),
     steam_failed: |error| {
         format!(
             "Steam에서 처리하지 못했습니다: {error}\n\
-             Steam이 업데이트되어 동작이 바뀌었을 수 있습니다. Steam을 끄고 다시 실행하세요."
+             Steam이 업데이트되어 동작이 바뀌었을 수 있습니다. Steam을 끄고 다시 시도하세요."
         )
     },
     unknown_error: "알 수 없는 오류",
@@ -171,6 +197,22 @@ DECKY LOADER 같은 도구는 디버그 모드가 꺼지면 동작하지 않습�
     },
     steam_cannot_use_path: "Steam에서 쓸 수 없는 앱 경로입니다.",
     steam_cannot_use_own_path: "Steam이 자기 폴더의 경로를 쓸 수 없습니다.",
+
+    cli: CliText {
+        usage: |app| format!("사용법: {app} [옵션]\n\n옵션이 없으면 앱의 창을 엽니다."),
+        options: "옵션:",
+        add_to_steam: "이 앱을 Steam 라이브러리에 등록합니다.",
+        remove_from_steam: "Steam 라이브러리에서 이 앱의 등록을 해제합니다.",
+        add_to_menu: "이 앱을 앱 메뉴에 등록합니다.",
+        remove_from_menu: "앱 메뉴에서 이 앱의 등록을 해제합니다.",
+        help: "이 도움말을 보여줍니다.",
+        unknown_option: |option| {
+            format!("알 수 없는 옵션입니다: {option}\n쓸 수 있는 옵션은 --help로 볼 수 있습니다.")
+        },
+        turn_on_debug: "디버그 모드를 켤까요?",
+        nothing_changed: "아무것도 바꾸지 않았습니다.",
+        turn_off_debug: "디버그 모드를 끌까요?",
+    },
 
     cannot_find_app: |error| format!("이 앱의 경로를 찾을 수 없습니다: {error}"),
     cannot_read: |path, error| format!("읽을 수 없습니다: {}: {error}", path.display()),

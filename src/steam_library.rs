@@ -1,9 +1,9 @@
-//! Adds this app to the Steam library as a non-Steam game and removes it.
+//! Adds this app to the Steam library as a non-Steam app and removes it.
 //!
 //! While Steam is running, it keeps its settings in memory and overwrites the file, so this asks
 //! Steam directly through its debug port. While Steam is not running, this changes the file.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -11,8 +11,9 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tungstenite::Message;
 
+use crate::registration::{Action, Failure, Outcome};
 use crate::shortcuts::{self, Change};
-use crate::steam;
+use crate::steam::{self, Account};
 use crate::text::tr;
 
 /// Steam's debug port.
@@ -34,29 +35,59 @@ const ARTWORK: [(&[u8], u8, &str); 4] = [
 ];
 const ICON: &[u8] = include_bytes!("../assets/steam/icon.png");
 
-pub fn add() -> Result<(), String> {
-    change(add_to_file, add_to_running)
-}
-
-pub fn remove() -> Result<(), String> {
-    change(remove_from_file, remove_from_running)
-}
-
-/// Uses `file` if Steam is not running, and `running` if it is.
-fn change(
-    file: fn(&Path, &ThisApp) -> Result<(), String>,
-    running: fn(&str, &ThisApp) -> Result<(), String>,
-) -> Result<(), String> {
+/// Uses the file if Steam is not running, and the debug port if it is.
+pub fn change(action: Action) -> Result<Outcome, Failure> {
     let app = ThisApp::find()?;
     if !steam::running() {
-        let account = (steam::accounts().into_iter().next()).ok_or(tr().no_account)?;
-        return file(&config_dir(&account.steam, account.id), &app);
+        let account = latest_account()?;
+        let config = config_dir(&account.steam, account.id);
+        let done = match action {
+            Action::Add => add_to_file(&config, &app),
+            Action::Remove => remove_from_file(&config, &app),
+        };
+        return Ok(Outcome::Done(done?));
     }
     match find_page() {
-        Port::Open(address) => running(&address, &app),
-        Port::Closed => offer_debug_mode(),
-        Port::Unknown => Err((tr().port_does_not_answer)(PORT)),
+        Port::Open(address) => {
+            let (steam, config) = signed_in_dirs(&address)?;
+            let done = match action {
+                Action::Add => add_to_running(&address, &config, &app),
+                Action::Remove => remove_from_running(&address, &config, &app),
+            }?;
+            let file = steam.join(PORT_FILE);
+            // Without the file, debug mode is already set to turn off when Steam starts again.
+            Ok(if file.exists() {
+                Outcome::DoneInDebugMode(done, file)
+            } else {
+                Outcome::Done(done)
+            })
+        }
+        Port::Closed if latest_account()?.steam.join(PORT_FILE).exists() => {
+            Err(tr().debug_not_started.into())
+        }
+        Port::Closed => Ok(Outcome::SteamRunning),
+        Port::Unknown => Err((tr().port_does_not_answer)(PORT).into()),
     }
+}
+
+/// Sets Steam to open its debug port when it starts again.
+pub fn turn_on_debug_mode() -> Result<(), Failure> {
+    let file = latest_account()?.steam.join(PORT_FILE);
+    std::fs::write(&file, "").map_err(|error| (tr().cannot_create)(&file, &error).into())
+}
+
+/// `file` is the one that keeps debug mode on.
+pub fn turn_off_debug_mode(file: &Path) -> Result<(), Failure> {
+    match std::fs::remove_file(file) {
+        Err(error) if error.kind() != ErrorKind::NotFound => {
+            Err((tr().cannot_delete)(file, &error).into())
+        }
+        _ => Ok(()),
+    }
+}
+
+fn latest_account() -> Result<Account, &'static str> {
+    steam::accounts().into_iter().next().ok_or(tr().no_account)
 }
 
 struct ThisApp {
@@ -65,12 +96,12 @@ struct ThisApp {
 }
 
 impl ThisApp {
-    fn find() -> Result<Self, String> {
+    fn find() -> Result<Self, Failure> {
         let exe = std::env::current_exe().map_err(|error| (tr().cannot_find_app)(&error))?;
         let text = |path: Option<&Path>| {
             path.and_then(Path::to_str)
                 .map(str::to_owned)
-                .ok_or(tr().steam_cannot_use_path)
+                .ok_or_else(|| Failure::lasting(tr().steam_cannot_use_path))
         };
         Ok(Self {
             exe: text(Some(&exe))?,
@@ -79,20 +110,9 @@ impl ThisApp {
     }
 }
 
-fn report(what: &str) {
-    let text = match what {
-        "added" => tr().steam_added,
-        "moved" => tr().steam_moved,
-        "removed" => tr().steam_removed,
-        "absent" => tr().steam_absent,
-        _ => tr().steam_present,
-    };
-    println!("{}", text(crate::NAME));
-}
-
 // Steam that is not running
 
-fn add_to_file(config: &Path, app: &ThisApp) -> Result<(), String> {
+fn add_to_file(config: &Path, app: &ThisApp) -> Result<&'static str, String> {
     let path = config.join("shortcuts.vdf");
     let failed = |error| (tr().cannot_write_to)(config, &error);
 
@@ -109,44 +129,39 @@ fn add_to_file(config: &Path, app: &ThisApp) -> Result<(), String> {
     )
     .ok_or_else(|| cannot_understand(&path))?;
 
-    let (what, bytes) = match change {
-        Change::Present => {
-            report("present");
-            return Ok(());
-        }
-        Change::Moved(bytes) => ("moved", bytes),
+    let (done, bytes) = match change {
+        Change::Present => return Ok(tr().steam_present),
+        Change::Moved(bytes) => (tr().steam_moved, bytes),
         Change::Added(id, bytes) => {
             write_icon(&icon).map_err(failed)?;
             for (png, _, suffix) in ARTWORK {
                 std::fs::write(icon.with_file_name(format!("{id}{suffix}.png")), png)
                     .map_err(failed)?;
             }
-            ("added", bytes)
+            (tr().steam_added, bytes)
         }
     };
     replace(&path, &bytes)?;
-    report(what);
-    Ok(())
+    Ok(done)
 }
 
-fn remove_from_file(config: &Path, app: &ThisApp) -> Result<(), String> {
+fn remove_from_file(config: &Path, app: &ThisApp) -> Result<&'static str, String> {
     let path = config.join("shortcuts.vdf");
     let old = read(&path)?;
     let (ids, bytes) = shortcuts::remove(old.as_deref(), crate::NAME, &app.exe)
         .ok_or_else(|| cannot_understand(&path))?;
     if ids.is_empty() {
-        report("absent");
-        return Ok(());
+        return Ok(tr().steam_absent);
     }
     replace(&path, &bytes)?;
-    report("removed");
-    delete_images(config, &ids)
+    delete_images(config, &ids)?;
+    Ok(tr().steam_removed)
 }
 
 fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err((tr().cannot_read)(path, &error)),
     }
 }
@@ -284,52 +299,8 @@ fn get_json(mut stream: TcpStream) -> Option<Value> {
     serde_json::from_slice(&body).ok()
 }
 
-/// Tells the user to exit Steam and try again, or asks whether to turn on debug mode.
-fn offer_debug_mode() -> Result<(), String> {
-    let account = (steam::accounts().into_iter().next()).ok_or(tr().no_account)?;
-    let file = account.steam.join(PORT_FILE);
-    if file.exists() {
-        return Err(tr().debug_not_started.to_owned());
-    }
-
-    println!("{}", tr().steam_running);
-    if !ask(tr().turn_on_debug) {
-        return Err(tr().nothing_changed.to_owned());
-    }
-    std::fs::write(&file, "").map_err(|error| (tr().cannot_create)(&file, &error))?;
-    println!("{}", tr().restart_steam);
-    Ok(())
-}
-
-/// Asks whether to turn off debug mode when done. Also says that other programs may be using it.
-fn offer_debug_mode_off(steam: &Path) -> Result<(), String> {
-    let file = steam.join(PORT_FILE);
-    if !file.exists() {
-        // Already set to turn off when Steam starts again.
-        return Ok(());
-    }
-    println!("\n{}", tr().debug_is_on);
-    if !ask(tr().turn_off_debug) {
-        println!("{}", tr().debug_stays_on);
-        return Ok(());
-    }
-    std::fs::remove_file(&file).map_err(|error| (tr().cannot_delete)(&file, &error))?;
-    println!("{}", tr().debug_turns_off);
-    Ok(())
-}
-
-/// No answer or an unclear answer counts as no.
-fn ask(question: &str) -> bool {
-    print!("{question} [y/N] ");
-    let _ = std::io::stdout().flush();
-    let mut answer = String::new();
-    let _ = std::io::stdin().read_line(&mut answer);
-    matches!(answer.trim().to_lowercase().as_str(), "y" | "yes")
-}
-
-fn add_to_running(address: &str, app: &ThisApp) -> Result<(), String> {
-    let (steam, config) = signed_in_dirs(address)?;
-    let icon = icon_path(&config);
+fn add_to_running(address: &str, config: &Path, app: &ThisApp) -> Result<&'static str, String> {
+    let icon = icon_path(config);
     write_icon(&icon).map_err(|error| (tr().cannot_write)(&icon, &error))?;
 
     let artwork: Vec<Value> = ARTWORK
@@ -346,13 +317,18 @@ fn add_to_running(address: &str, app: &ThisApp) -> Result<(), String> {
         "windows": cfg!(windows),
         "texts": script_texts(),
     });
-    let what = run_script(address, &input)?;
-    report(what.as_str().unwrap_or_default());
-    offer_debug_mode_off(&steam)
+    Ok(match run_script(address, &input)?.as_str() {
+        Some("added") => tr().steam_added,
+        Some("moved") => tr().steam_moved,
+        _ => tr().steam_present,
+    })
 }
 
-fn remove_from_running(address: &str, app: &ThisApp) -> Result<(), String> {
-    let (steam, config) = signed_in_dirs(address)?;
+fn remove_from_running(
+    address: &str,
+    config: &Path,
+    app: &ThisApp,
+) -> Result<&'static str, String> {
     let input = json!({
         "action": "remove",
         "name": crate::NAME,
@@ -363,12 +339,10 @@ fn remove_from_running(address: &str, app: &ThisApp) -> Result<(), String> {
     let ids: Vec<u32> = serde_json::from_value(run_script(address, &input)?)
         .map_err(|error| (tr().bad_answer)(&error.to_string()))?;
     if ids.is_empty() {
-        report("absent");
-    } else {
-        report("removed");
-        delete_images(&config, &ids)?;
+        return Ok(tr().steam_absent);
     }
-    offer_debug_mode_off(&steam)
+    delete_images(config, &ids)?;
+    Ok(tr().steam_removed)
 }
 
 /// The Steam folder and the `config` folder of the signed-in account.

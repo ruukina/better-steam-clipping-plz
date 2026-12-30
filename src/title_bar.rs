@@ -12,7 +12,7 @@ const ICON_SIZE: f32 = 10.0;
 /// bar is visible.
 const FILL: egui::Color32 = egui::Color32::from_gray(45);
 /// The most width that the content at the left end can take.
-const LEFT_WIDTH: f32 = 260.0;
+const LEFT_WIDTH: f32 = 300.0;
 /// Width of the window edge that can be dragged to resize.
 const EDGE: f32 = 5.0;
 /// Width of the corners, which resize in two directions.
@@ -28,14 +28,11 @@ enum Button {
     Close,
 }
 
-/// Draws the content at the left end of the bar.
-pub type Left<'a> = &'a mut dyn FnMut(&mut egui::Ui);
-
-/// Draws the title bar at the top. It is on the topmost layer, to stay usable while the save dialog
+/// Draws the title bar at the top, with `left` at its left end. It is on the topmost layer, to stay usable while the save dialog
 /// is open.
 ///
 /// Returns `true` if the system started moving the window.
-pub fn show(ui: &mut egui::Ui, left: Option<Left>) -> bool {
+pub fn show(ui: &mut egui::Ui, left: impl FnOnce(&mut egui::Ui)) -> bool {
     let state = ui.input(|input| input.viewport().clone());
     let maximized = state.maximized == Some(true);
     let fullscreen = state.fullscreen == Some(true);
@@ -73,17 +70,15 @@ pub fn show(ui: &mut egui::Ui, left: Option<Left>) -> bool {
                 color,
             );
 
-            if let Some(left) = left {
-                // Room that does not reach the title.
-                let room = (bar.width() / 2.0 - 120.0).clamp(0.0, LEFT_WIDTH);
-                let area = egui::Rect::from_min_size(bar.min, egui::vec2(room, bar.height()));
-                let layout = egui::Layout::left_to_right(egui::Align::Center);
-                let builder = egui::UiBuilder::new().max_rect(area).layout(layout);
-                let mut ui = ui.new_child(builder);
-                ui.visuals_mut().override_text_color = Some(color);
-                ui.visuals_mut().widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
-                left(&mut ui);
-            }
+            // Room that does not reach the title.
+            let room = (bar.width() / 2.0 - 120.0).clamp(0.0, LEFT_WIDTH);
+            let area = egui::Rect::from_min_size(bar.min, egui::vec2(room, bar.height()));
+            let layout = egui::Layout::left_to_right(egui::Align::Center);
+            let builder = egui::UiBuilder::new().max_rect(area).layout(layout);
+            let mut content = ui.new_child(builder);
+            content.visuals_mut().override_text_color = Some(color);
+            content.visuals_mut().widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
+            left(&mut content);
 
             let buttons: &[Button] = if fullscreen {
                 &[Button::Close]
@@ -127,6 +122,29 @@ pub fn show(ui: &mut egui::Ui, left: Option<Left>) -> bool {
             }
         });
     moving
+}
+
+/// The button that opens the menu.
+pub fn menu_button(ui: &mut egui::Ui) -> egui::Response {
+    let size = egui::vec2(BUTTON_WIDTH, HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response));
+    let painter = ui.painter();
+    if response.hovered() || open {
+        painter.rect_filled(rect, 0.0, ui.visuals().widgets.hovered.bg_fill);
+    }
+    let color = if ui.is_enabled() {
+        ui.visuals().text_color()
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    let stroke = egui::Stroke::new(1.2, color);
+    for line in [-4.0, 0.0, 4.0] {
+        let center = rect.center() + egui::vec2(0.0, line);
+        let half = egui::vec2(ICON_SIZE / 2.0 + 1.0, 0.0);
+        painter.line_segment([center - half, center + half], stroke);
+    }
+    response
 }
 
 fn show_button(ui: &egui::Ui, rect: egui::Rect, button: Button, color: egui::Color32) -> bool {

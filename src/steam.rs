@@ -45,7 +45,10 @@ pub fn running() -> bool {
 /// Whether Steam is running. If this is unknown, it is taken as running.
 #[cfg(windows)]
 pub fn running() -> bool {
+    use std::os::windows::process::CommandExt;
+
     std::process::Command::new("tasklist")
+        .creation_flags(crate::CREATE_NO_WINDOW)
         .args(["/FI", "IMAGENAME eq steam.exe", "/FO", "CSV", "/NH"])
         .output()
         .map_or(true, |output| {

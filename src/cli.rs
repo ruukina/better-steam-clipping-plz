@@ -1,137 +1,118 @@
-//! Features used in a terminal, without opening a window.
+//! Adds the app to the Steam library or the app menu from a terminal, such as over SSH, without
+//! opening a window.
+//!
+//! Not on Windows, where an app with a window cannot write to the terminal that started it.
 
 use std::ffi::OsString;
+use std::io::Write;
 
-#[cfg(not(windows))]
-use crate::app_menu;
+use crate::registration::{self, Action, Failure, Outcome, Place};
 use crate::steam_library;
-use crate::text::{self, tr};
+use crate::text::tr;
 
-pub type Command = Box<dyn FnOnce() -> Result<(), String>>;
+const OPTIONS: [(&str, Action, Place); 4] = [
+    ("--add-to-steam", Action::Add, Place::SteamLibrary),
+    ("--remove-from-steam", Action::Remove, Place::SteamLibrary),
+    ("--add-to-menu", Action::Add, Place::AppMenu),
+    ("--remove-from-menu", Action::Remove, Place::AppMenu),
+];
 
-/// What the arguments ask for.
-pub enum Request {
-    /// Open the window. With a folder, show the videos in it.
-    Open(Option<OsString>),
-    /// Run a feature in the terminal.
-    Run(Command),
+#[derive(Debug, PartialEq)]
+enum Request {
+    Help,
+    /// What to do, in the order given.
+    Change(Vec<(Action, Place)>),
 }
 
-/// `language` is the value taken out by [`take_language`], and `args` is the rest.
-pub fn parse(language: Option<&str>, args: Vec<OsString>) -> Request {
-    if wants_help(&args) {
-        return run_later(help);
+/// Does what the arguments ask for and returns the exit code of the program.
+pub fn run(args: &[OsString]) -> i32 {
+    let done = parse(args).and_then(|request| match request {
+        Request::Help => {
+            println!("{}", help());
+            Ok(())
+        }
+        Request::Change(changes) => changes
+            .into_iter()
+            .try_for_each(|(action, place)| change(action, place)),
+    });
+    match done {
+        Ok(()) => 0,
+        Err(message) => {
+            eprintln!("{message}");
+            1
+        }
     }
-    if language.is_some_and(|language| !text::supports(language)) {
-        return fail((tr().unknown_language)(&text::languages()));
+}
+
+/// With `--help`, only the help is shown.
+fn parse(args: &[OsString]) -> Result<Request, String> {
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        return Ok(Request::Help);
     }
-    let Some(first) = args.into_iter().next() else {
-        return Request::Open(None);
-    };
-    match first.to_str() {
-        Some("--add-to-steam") => run_later(steam_library::add),
-        Some("--remove-from-steam") => run_later(steam_library::remove),
-        #[cfg(not(windows))]
-        Some("--add-to-menu") => run_later(app_menu::add),
-        #[cfg(not(windows))]
-        Some("--remove-from-menu") => run_later(app_menu::remove),
-        #[cfg(windows)]
-        Some("--add-to-menu" | "--remove-from-menu") => fail(tr().only_on_linux.to_owned()),
-        Some(option) if option.starts_with('-') => fail((tr().unknown_option)(option)),
-        _ => Request::Open(Some(first)),
-    }
+    args.iter()
+        .map(|arg| {
+            OPTIONS
+                .iter()
+                .find(|(option, ..)| arg == option)
+                .map(|(_, action, place)| (*action, *place))
+                .ok_or_else(|| (tr().cli.unknown_option)(&arg.to_string_lossy()))
+        })
+        .collect::<Result<_, _>>()
+        .map(Request::Change)
 }
 
-fn run_later(command: fn() -> Result<(), String>) -> Request {
-    Request::Run(Box::new(command))
-}
-
-fn fail(message: String) -> Request {
-    Request::Run(Box::new(|| Err(message)))
-}
-
-/// Whether to show the help. With other options, only the help is shown.
-pub fn wants_help(args: &[OsString]) -> bool {
-    args.iter().any(|arg| arg == "--help" || arg == "-h")
-}
-
-/// Takes `--lang` and its value out of the arguments and returns the value. It is empty if there is
-/// no value.
-pub fn take_language(args: &mut Vec<OsString>) -> Option<String> {
-    let at = args.iter().position(|arg| arg == "--lang")?;
-    let value = args.drain(at..args.len().min(at + 2)).nth(1);
-    Some(value.map_or_else(String::new, |value| value.to_string_lossy().into_owned()))
-}
-
-fn help() -> Result<(), String> {
-    println!("{}", help_text());
-    Ok(())
-}
-
-fn help_text() -> String {
-    let tr = tr();
-    let language = (tr.help_language)(&text::languages());
-    let options = [
-        (format!("--lang {}", tr.help_language_value), &*language),
-        ("--add-to-steam".to_owned(), tr.help_add_to_steam),
-        ("--remove-from-steam".to_owned(), tr.help_remove_from_steam),
-        #[cfg(not(windows))]
-        ("--add-to-menu".to_owned(), tr.menu.help_add),
-        #[cfg(not(windows))]
-        ("--remove-from-menu".to_owned(), tr.menu.help_remove),
-        ("-h, --help".to_owned(), tr.help_help),
-    ];
-    let column = options.iter().map(|(option, _)| columns(option)).max();
-    let column = column.unwrap_or(0) + 3;
-
-    let mut text = format!(
-        "{}\n\n{}\n\n{}",
-        (tr.help_usage)(env!("CARGO_PKG_NAME")),
-        tr.help_no_folder,
-        tr.help_options
-    );
-    for (option, description) in options {
-        let space = " ".repeat(column - columns(&option));
-        let description = description.replace('\n', &format!("\n  {}", " ".repeat(column)));
-        text += &format!("\n  {option}{space}{description}");
+fn help() -> String {
+    let tr = &tr().cli;
+    let app = env!("CARGO_PKG_NAME");
+    let mut text = format!("{}\n\n{}", (tr.usage)(app), tr.options);
+    let descriptions = OPTIONS.map(|(option, action, place)| {
+        let description = match (action, place) {
+            (Action::Add, Place::SteamLibrary) => tr.add_to_steam,
+            (Action::Remove, Place::SteamLibrary) => tr.remove_from_steam,
+            (Action::Add, Place::AppMenu) => tr.add_to_menu,
+            (Action::Remove, Place::AppMenu) => tr.remove_from_menu,
+        };
+        (option, description)
+    });
+    for (option, description) in descriptions.into_iter().chain([("-h, --help", tr.help)]) {
+        text += &format!("\n  {option:<22}{description}");
     }
     text
 }
 
-/// Number of columns in a terminal. Korean letters take two.
-fn columns(text: &str) -> usize {
-    (text.chars())
-        .map(|letter| if letter.is_ascii() { 1 } else { 2 })
-        .sum()
+fn change(action: Action, place: Place) -> Result<(), String> {
+    let message = |failure: Failure| failure.message;
+    match registration::change(action, place).map_err(message)? {
+        Outcome::Done(result) => println!("{result}"),
+        Outcome::DoneInDebugMode(result, file) => {
+            println!("{result}\n\n{}\n", tr().debug_is_on);
+            if confirm(tr().cli.turn_off_debug) {
+                steam_library::turn_off_debug_mode(&file).map_err(message)?;
+                println!("{}", tr().debug_turns_off);
+            }
+        }
+        Outcome::SteamRunning => {
+            println!("{}\n", tr().steam_running);
+            if !confirm(tr().cli.turn_on_debug) {
+                return Err(tr().cli.nothing_changed.to_owned());
+            }
+            steam_library::turn_on_debug_mode().map_err(message)?;
+            // The app is not added or removed yet.
+            return Err(tr().debug_turned_on.to_owned());
+        }
+    }
+    Ok(())
 }
 
-/// Runs the command and prints its error. Returns the exit code of the program.
-pub fn run(command: Command) -> i32 {
-    #[cfg(windows)]
-    open_console();
-
-    let result = command();
-    if let Err(text) = &result {
-        eprintln!("{text}");
+/// Anything other than `y` or `yes` is a no, and so is no answer.
+fn confirm(question: &str) -> bool {
+    print!("{question} [y/N] ");
+    let _ = std::io::stdout().flush();
+    let mut answer = String::new();
+    if !matches!(std::io::stdin().read_line(&mut answer), Ok(1..)) {
+        println!();
     }
-
-    #[cfg(windows)]
-    {
-        println!("\n{}", tr().press_enter);
-        let _ = std::io::stdin().read_line(&mut String::new());
-    }
-    i32::from(result.is_err())
-}
-
-/// A program built for windows has no console, so open one.
-#[cfg(windows)]
-fn open_console() {
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn AllocConsole() -> i32;
-    }
-    // Fails if there is a console already, and that one is used.
-    unsafe { AllocConsole() };
+    matches!(answer.trim().to_lowercase().as_str(), "y" | "yes")
 }
 
 #[cfg(test)]
@@ -139,43 +120,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn takes_language_out_of_arguments() {
-        let take = |args: &[&str]| {
-            let mut args: Vec<OsString> = args.iter().map(OsString::from).collect();
-            let language = take_language(&mut args);
-            (language, args)
-        };
-        let rest = |args: &[&str]| args.iter().map(OsString::from).collect::<Vec<_>>();
-        let ko = Some("ko".to_owned());
-        assert_eq!(take(&["--lang", "ko"]), (ko.clone(), rest(&[])));
-        assert_eq!(take(&["--lang", "ko", "a"]), (ko.clone(), rest(&["a"])));
-        assert_eq!(take(&["a", "--lang", "ko"]), (ko, rest(&["a"])));
-        assert_eq!(take(&["a", "--lang"]), (Some(String::new()), rest(&["a"])));
-        assert_eq!(take(&["a"]), (None, rest(&["a"])));
+    fn reads_arguments() {
+        let parse = |args: &[&str]| parse(&args.iter().map(OsString::from).collect::<Vec<_>>());
+        let add_to_steam = (Action::Add, Place::SteamLibrary);
+        let remove_from_menu = (Action::Remove, Place::AppMenu);
+        assert_eq!(
+            parse(&["--add-to-steam"]),
+            Ok(Request::Change(vec![add_to_steam]))
+        );
+        assert_eq!(
+            parse(&["--add-to-steam", "--remove-from-menu"]),
+            Ok(Request::Change(vec![add_to_steam, remove_from_menu]))
+        );
+        assert_eq!(parse(&["-h"]), Ok(Request::Help));
+        assert_eq!(parse(&["--add-to-steam", "--help"]), Ok(Request::Help));
+        for args in [&["--hlep"][..], &["videos"], &["--add-to-steam", "x"]] {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
     }
 
     #[test]
-    fn tells_options_from_folders() {
-        let opens = |args: &[&str]| {
-            let mut args = args.iter().map(OsString::from).collect();
-            let language = take_language(&mut args);
-            match parse(language.as_deref(), args) {
-                Request::Open(folder) => Some(folder),
-                Request::Run(_) => None,
-            }
-        };
-        assert_eq!(opens(&[]), Some(None));
-        assert_eq!(opens(&["videos"]), Some(Some("videos".into())));
-        assert_eq!(opens(&["--lang", "en", "a"]), Some(Some("a".into())));
-        for args in [
-            &["--help"][..],
-            &["-h"],
-            &["--add-to-steam", "--help"],
-            &["--lang"],
-            &["--lang", "jp"],
-            &["--hlep"],
-        ] {
-            assert_eq!(opens(args), None, "{args:?}");
+    fn help_lists_every_option() {
+        let help = help();
+        for (option, ..) in OPTIONS {
+            assert!(help.contains(option), "{option}");
         }
     }
 }

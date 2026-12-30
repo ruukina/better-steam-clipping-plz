@@ -7,6 +7,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use crate::registration::{Action, Failure};
 use crate::text::{self, tr};
 
 const ID: &str = env!("CARGO_PKG_NAME");
@@ -18,25 +19,20 @@ macro_rules! icons {
 }
 const ICONS: [(u32, &[u8]); 8] = icons!(16 24 32 48 64 128 256 512);
 
-pub fn add() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|error| (tr().cannot_find_app)(&error))?;
-    let name = crate::NAME;
-    if add_to(&data_dir()?, &exe)? {
-        println!("{}", (tr().menu.updated)(name));
-    } else {
-        println!("{}", (tr().menu.added)(name));
-    }
-    Ok(())
-}
-
-pub fn remove() -> Result<(), String> {
-    let name = crate::NAME;
-    if remove_from(&data_dir()?)? {
-        println!("{}", (tr().menu.removed)(name));
-    } else {
-        println!("{}", (tr().menu.absent)(name));
-    }
-    Ok(())
+pub fn change(action: Action) -> Result<&'static str, Failure> {
+    let data = data_dir()?;
+    Ok(match action {
+        Action::Add => {
+            let exe = std::env::current_exe().map_err(|error| (tr().cannot_find_app)(&error))?;
+            if add_to(&data, &exe)? {
+                tr().menu.updated
+            } else {
+                tr().menu.added
+            }
+        }
+        Action::Remove if remove_from(&data)? => tr().menu.removed,
+        Action::Remove => tr().menu.absent,
+    })
 }
 
 fn data_dir() -> Result<PathBuf, String> {
@@ -45,7 +41,7 @@ fn data_dir() -> Result<PathBuf, String> {
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(|| Some(std::env::home_dir()?.join(".local/share")))
-        .ok_or_else(|| tr().menu.home_not_found.to_owned())
+        .ok_or_else(|| tr().home_not_found.to_owned())
 }
 
 fn entry_path(data: &Path) -> PathBuf {
@@ -57,8 +53,8 @@ fn icon_path(data: &Path, size: u32) -> PathBuf {
 }
 
 /// `true` if it replaced an existing entry.
-fn add_to(data: &Path, exe: &Path) -> Result<bool, String> {
-    let entry = entry(exe).ok_or(tr().menu.cannot_use_path)?;
+fn add_to(data: &Path, exe: &Path) -> Result<bool, Failure> {
+    let entry = entry(exe).ok_or_else(|| Failure::lasting(tr().menu_cannot_use_path))?;
     for (size, png) in ICONS {
         write(&icon_path(data, size), png)?;
     }
@@ -158,8 +154,8 @@ mod tests {
         write(&other, b"other").unwrap();
         assert_eq!(remove_from(&data), Ok(false));
 
-        assert_eq!(add_to(&data, Path::new("/old place/app")), Ok(false));
-        assert_eq!(add_to(&data, Path::new("/new/app")), Ok(true));
+        assert!(!add_to(&data, Path::new("/old place/app")).unwrap());
+        assert!(add_to(&data, Path::new("/new/app")).unwrap());
         let text = std::fs::read_to_string(entry_path(&data)).unwrap();
         assert!(text.contains("\nExec=\"/new/app\"\n"), "{text}");
         assert_eq!(files(&data), 2 + ICONS.len());

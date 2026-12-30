@@ -1,4 +1,30 @@
-use super::{MenuText, Text};
+use super::{CliText, MenuText, Text};
+
+/// Used on Windows.
+const START_MENU: MenuText = MenuText {
+    name: "Start Menu",
+    add_hint: "Lets you find and open this app in the Start menu.",
+    remove_hint: "Removes the shortcut to this app from the Start menu.",
+    add_title: "Add to Start Menu",
+    remove_title: "Remove from Start Menu",
+    added: "Added to the Start menu.",
+    updated: "Already in the Start menu. Updated it.",
+    removed: "Removed from the Start menu.",
+    absent: "Not in the Start menu.",
+};
+
+/// Used on Linux.
+const APP_MENU: MenuText = MenuText {
+    name: "App Menu",
+    add_hint: "Lets you find and open this app in the app menu of the desktop.",
+    remove_hint: "Removes the shortcut to this app from the app menu.",
+    add_title: "Add to App Menu",
+    remove_title: "Remove from App Menu",
+    added: "Added to the app menu.",
+    updated: "Already in the app menu. Updated it.",
+    removed: "Removed from the app menu.",
+    absent: "Not in the app menu.",
+};
 
 fn files(count: usize) -> String {
     let files = if count == 1 { "file" } else { "files" };
@@ -94,70 +120,73 @@ pub const TEXT: Text = Text {
     video_files_not_found: "Video files not found.",
     file_exists: "File already exists.",
 
-    help_usage: |app| format!("Usage: {app} [options] [recordings folder]"),
-    help_no_folder: "Without a folder, it opens the videos in the folder set in Steam.",
-    help_options: "Options:",
-    help_language_value: "<language>",
-    help_language: |languages| {
-        format!("Language of the app: {languages}\nFollows the language of Steam if not set.")
-    },
-    help_add_to_steam: "Add this app to the Steam library.",
-    help_remove_from_steam: "Remove this app from the Steam library.",
-    help_help: "Show this help.",
-    unknown_language: |languages| format!("Languages for --lang: {languages}"),
-    unknown_option: |option| format!("Unknown option: {option}\nSee --help for the options."),
+    // Menu
+    open_folder: "Open Another Steam Recordings Folder...",
+    leave_folder: "Back to My Steam Recordings",
+    choose_folder: "Choose a Steam Recordings Folder",
+    add_app: "Add This App To",
+    remove_app: "Remove This App From",
+    steam_library: "Steam Library",
+    menu: if cfg!(windows) { START_MENU } else { APP_MENU },
+    language: "Language",
+    automatic: "Automatic",
+    about: "About",
+    steam_add_hint: "Adds this app to Steam as a non-Steam app.",
+    steam_remove_hint: "Removes this app from the non-Steam apps in Steam.",
 
-    menu: MenuText {
-        help_add: "Add this app to the app menu.",
-        help_remove: "Remove this app from the app menu.",
-        comment: "Cut and save clips from Steam game recordings",
-        added: |name| format!("Added '{name}' to the app menu."),
-        updated: |name| format!("'{name}' was already in the app menu. Updated it."),
-        removed: |name| format!("Removed '{name}' from the app menu."),
-        absent: |name| format!("'{name}' is not in the app menu."),
-        cannot_use_path: "The app menu cannot use the path of this app.",
-        home_not_found: "Cannot find your home folder.",
-    },
-    only_on_linux: "This works only on Linux.",
-    press_enter: "Press Enter to close.",
+    // About
+    version: |version| format!("Version {version}"),
+    unofficial: "This is an unofficial app and is not affiliated with Valve.",
+    made_by_claude: "This app was developed 100% by Claude.",
+    license: "License",
+    built_with: "Built with",
 
-    steam_added: |name| format!("Added '{name}' to the Steam library."),
-    steam_moved: |name| format!("'{name}' was already in the Steam library. Updated its path."),
-    steam_present: |name| format!("'{name}' is already in the Steam library."),
-    steam_removed: |name| format!("Removed '{name}' from the Steam library."),
-    steam_absent: |name| format!("'{name}' is not in the Steam library."),
+    // Adding and removing the app
+    working: "Working...",
+    try_again: "Try Again",
+    app_comment: "Cut and save clips from Steam game recordings",
+    menu_failed: |error| format!("Cannot change the Start menu: {error}"),
+    menu_cannot_use_path: "The app menu cannot use the path of this app.",
+    home_not_found: "Cannot find your home folder.",
+
+    steam_add_title: "Add to Steam Library",
+    steam_remove_title: "Remove from Steam Library",
+    steam_added: "Added to the Steam library.",
+    steam_moved: "Already in the Steam library. Updated the path of the app.",
+    steam_present: "Already in the Steam library.",
+    steam_removed: "Removed from the Steam library.",
+    steam_absent: "Not in the Steam library.",
     steam_running: "\
-Steam is running. Exit Steam and run this again.
+Steam is running. Exit Steam and try again.
 
-Or this can be done while Steam is running, in its debug mode.
+To do this while Steam is running, its debug mode is needed.
 In debug mode, any program on this PC can control Steam.",
-    turn_on_debug: "Turn on debug mode?",
-    nothing_changed: "Nothing was changed.",
-    restart_steam: "Restart Steam, then run this again.",
+    turn_on_debug: "Turn On Debug Mode",
+    debug_turned_on: "Debug mode is on. Restart Steam, then try again.",
     debug_not_started: "\
 Steam is running, but its debug mode has not started yet.
-Restart Steam, then run this again.",
+Restart Steam, then try again.",
     debug_is_on: "\
-Steam is in debug mode, where any program on this PC can control Steam.
-Some tools, such as DECKY LOADER, need it and stop working without it.",
-    turn_off_debug: "Turn off debug mode?",
-    debug_stays_on: "Debug mode stays on.",
+Steam is in debug mode. Turn it off if you no longer need it.
+Keep it on if you use tools such as Decky Loader.",
+    turn_off_debug: "Turn Off Debug Mode",
+    keep_debug: "Keep It On and Close",
     debug_turns_off: "Debug mode turns off when Steam restarts.",
     no_account: "No Steam account was found on this PC.",
     no_account_folder: "Cannot find the folder of the account signed in to Steam.",
-    sign_in: "Sign in to Steam, then run this again.",
-    steam_just_started: "Steam has just started. Exit Steam and run this again.",
+    sign_in: "Sign in to Steam, then try again.",
+    steam_just_started: "Steam has just started. Exit Steam and try again.",
     port_does_not_answer: |port| {
         format!(
             "Port {port} is open, but Steam does not answer there.\n\
-             Try again in a moment, or exit Steam and run this again."
+             Try again in a moment, or exit Steam and try again."
         )
     },
     connection_lost: |error| format!("Lost the connection to Steam: {error}"),
     steam_failed: |error| {
         format!(
             "Steam could not do this: {error}\n\
-             A Steam update may have changed how it works. Exit Steam and run this again."
+             A Steam update may have changed how it works. Exit Steam and try again."
         )
     },
     unknown_error: "unknown error",
@@ -168,6 +197,22 @@ Some tools, such as DECKY LOADER, need it and stop working without it.",
     bad_file: |path| format!("Cannot understand {}. Nothing was changed.", path.display()),
     steam_cannot_use_path: "Steam cannot use the path of this app.",
     steam_cannot_use_own_path: "Steam cannot use its own path.",
+
+    cli: CliText {
+        usage: |app| {
+            format!("Usage: {app} [options]\n\nWithout options, the window of the app opens.")
+        },
+        options: "Options:",
+        add_to_steam: "Add this app to the Steam library.",
+        remove_from_steam: "Remove this app from the Steam library.",
+        add_to_menu: "Add this app to the app menu.",
+        remove_from_menu: "Remove this app from the app menu.",
+        help: "Show this help.",
+        unknown_option: |option| format!("Unknown option: {option}\nSee --help for the options."),
+        turn_on_debug: "Turn on debug mode?",
+        nothing_changed: "Nothing was changed.",
+        turn_off_debug: "Turn off debug mode?",
+    },
 
     cannot_find_app: |error| format!("Cannot find the path of this app: {error}"),
     cannot_read: |path, error| format!("Cannot read {}: {error}", path.display()),

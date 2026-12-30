@@ -23,7 +23,7 @@ enum Loaded {
 /// What the user changed in the list.
 pub enum Change {
     Open(Recording),
-    /// The open video is not in the list of the newly selected game or account.
+    /// The open video is not in the list of the newly selected game, account or folder.
     Close,
 }
 
@@ -33,12 +33,14 @@ enum Source {
     /// The account used most recently.
     LatestAccount,
     Account(u64),
-    /// The folder given when starting the app.
+    /// A folder chosen by the user.
     Folder(PathBuf),
 }
 
 pub struct Library {
     source: Source,
+    /// The account to go back to from a chosen folder.
+    account_source: Source,
     accounts: Vec<Account>,
     /// `None` while loading.
     recordings: Option<Vec<Recording>>,
@@ -53,16 +55,17 @@ pub struct Library {
     selected: Option<PathBuf>,
     /// Whether the list was read again and this has not been reported yet.
     loaded: bool,
-    /// Whether the account was changed and its list has not arrived yet.
-    account_changed: bool,
+    /// Whether the account or folder was changed and its list has not arrived yet.
+    source_changed: bool,
     /// Whether to scroll the list to the open video.
     reveal: bool,
 }
 
 impl Library {
-    pub fn new(ctx: &egui::Context, folder: Option<PathBuf>) -> Self {
+    pub fn new(ctx: &egui::Context) -> Self {
         let mut library = Self {
-            source: folder.map_or(Source::LatestAccount, Source::Folder),
+            source: Source::LatestAccount,
+            account_source: Source::LatestAccount,
             accounts: Vec::new(),
             recordings: None,
             nothing: "",
@@ -72,14 +75,15 @@ impl Library {
             incoming: channel().1,
             selected: None,
             loaded: false,
-            account_changed: false,
+            source_changed: false,
             reveal: false,
         };
         library.reload(ctx);
         library
     }
 
-    fn reload(&mut self, ctx: &egui::Context) {
+    /// Reads the list again.
+    pub fn reload(&mut self, ctx: &egui::Context) {
         let (sender, receiver) = channel();
         self.incoming = receiver;
         self.recordings = None;
@@ -114,7 +118,7 @@ impl Library {
     }
 
     fn account(&self) -> Option<&Account> {
-        match self.source {
+        match self.account_source {
             Source::Account(id) => self.accounts.iter().find(|account| account.id == id),
             _ => self.accounts.first(),
         }
@@ -167,7 +171,7 @@ impl Library {
         ui.separator();
 
         let mut close = false;
-        let replaced = self.recordings.is_some() && std::mem::take(&mut self.account_changed);
+        let replaced = self.recordings.is_some() && std::mem::take(&mut self.source_changed);
         if (game_changed || replaced)
             && let Some(selected) = &self.selected
         {
@@ -221,9 +225,38 @@ impl Library {
         }
     }
 
-    /// Whether there is an account to show. A folder given at the start does not belong to one.
+    /// Shows the videos in `folder` in place of those of the account.
+    pub fn open_folder(&mut self, folder: PathBuf, ctx: &egui::Context) {
+        self.change_source(Source::Folder(folder), ctx);
+    }
+
+    /// Shows the videos of the account.
+    pub fn leave_folder(&mut self, ctx: &egui::Context) {
+        self.change_source(self.account_source.clone(), ctx);
+    }
+
+    fn change_source(&mut self, source: Source, ctx: &egui::Context) {
+        self.source = source;
+        self.source_changed = true;
+        self.reload(ctx);
+    }
+
+    /// Whether a folder chosen by the user is open.
+    pub fn in_folder(&self) -> bool {
+        matches!(self.source, Source::Folder(_))
+    }
+
+    /// The open folder, or the folder set in Steam.
+    pub fn folder(&self) -> Option<&Path> {
+        match &self.source {
+            Source::Folder(folder) => Some(folder),
+            _ => Some(self.account()?.recording_dirs.first()?),
+        }
+    }
+
+    /// Whether there is an account to show. A chosen folder does not belong to one.
     pub fn has_accounts(&self) -> bool {
-        !self.accounts.is_empty() && !matches!(self.source, Source::Folder(_))
+        !self.accounts.is_empty() && !self.in_folder()
     }
 
     /// The drop-down for choosing an account. As wide as the name, which is shortened if there is not
@@ -259,9 +292,8 @@ impl Library {
                 }
             });
         if let Some(id) = picked.filter(|id| *id != current) {
-            self.source = Source::Account(id);
-            self.account_changed = true;
-            self.reload(ui.ctx());
+            self.account_source = Source::Account(id);
+            self.leave_folder(ui.ctx());
         }
     }
 

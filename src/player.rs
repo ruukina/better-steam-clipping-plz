@@ -510,6 +510,13 @@ impl Player {
         self.timeline.clone().filter(|_| self.view.loaded)
     }
 
+    /// Reads the names of the Steam markers again, in the current language.
+    pub fn reload_steam_markers(&mut self, manifest: &Path, steam: Option<&Path>) {
+        if let Some(timeline) = &self.timeline {
+            self.steam_markers = steam_markers::read(manifest, timeline, steam).into();
+        }
+    }
+
     /// Steam markers of the open video. Only correct while `timeline` has a value.
     pub fn steam_markers(&self) -> Arc<[SteamMarker]> {
         self.steam_markers.clone()

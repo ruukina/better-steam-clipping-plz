@@ -1,4 +1,4 @@
-//! The texts shown in the window and the terminal.
+//! The texts shown in the window.
 //!
 //! Each language is one file. To add a language, copy `en.rs`, translate it and add an entry to
 //! [`LANGUAGES`]. A missing text does not compile.
@@ -7,10 +7,10 @@ mod en;
 mod ko;
 
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct Language {
-    /// The name used for `--lang` and in the language settings of the system.
+    /// The name used in the settings of this app and of the system.
     code: &'static str,
     /// The name used in Steam's settings and files.
     steam: &'static str,
@@ -35,7 +35,8 @@ const LANGUAGES: &[Language] = &[
     },
 ];
 
-static CURRENT: OnceLock<&Language> = OnceLock::new();
+/// Index in [`LANGUAGES`].
+static CURRENT: AtomicUsize = AtomicUsize::new(0);
 
 /// The texts of the current language.
 pub fn tr() -> &'static Text {
@@ -48,45 +49,41 @@ pub fn steam_language() -> &'static str {
 }
 
 fn current() -> &'static Language {
-    CURRENT.get().copied().unwrap_or(&LANGUAGES[0])
+    &LANGUAGES[CURRENT.load(Ordering::Relaxed)]
 }
 
-/// Sets the language. `option` is the value of `--lang`, and `steam` is the language of Steam.
-pub fn init(option: Option<&str>, steam: Option<&str>) {
-    let language = choose(option, steam, sys_locale::get_locales());
-    let _ = CURRENT.set(language);
+/// Sets the language. `chosen` is the code of the language chosen in this app, and `steam` is the
+/// language of Steam.
+pub fn set_language(chosen: Option<&str>, steam: Option<&str>) {
+    let language = choose(chosen, steam, sys_locale::get_locales());
+    CURRENT.store(language, Ordering::Relaxed);
 }
 
-/// Whether this value works for `--lang`.
-pub fn supports(option: &str) -> bool {
-    LANGUAGES.iter().any(|language| language.is(option))
+/// The codes and names of the languages.
+pub fn languages() -> impl Iterator<Item = (&'static str, &'static str)> {
+    (LANGUAGES.iter()).map(|language| (language.code, language.name))
 }
 
-/// The values for `--lang` with the names of the languages.
-pub fn languages() -> String {
-    let languages = LANGUAGES.iter();
-    let languages = languages.map(|language| format!("{} ({})", language.code, language.name));
-    languages.collect::<Vec<_>>().join(", ")
-}
-
-/// Follows the first one that is set: the option, the language of Steam, the language of the
-/// system.
+/// Follows the first one that is set: the chosen language, the language of Steam, the language of
+/// the system.
 ///
-/// An option with an unsupported language counts as not set.
+/// An unsupported chosen language counts as not set.
 fn choose(
-    option: Option<&str>,
+    chosen: Option<&str>,
     steam: Option<&str>,
     system: impl IntoIterator<Item = String>,
-) -> &'static Language {
-    let find = |tag: &str| LANGUAGES.iter().find(|language| language.is(tag));
-    let found = if let Some(language) = option.and_then(find) {
+) -> usize {
+    let find = |tag: &str| LANGUAGES.iter().position(|language| language.is(tag));
+    let found = if let Some(language) = chosen.and_then(find) {
         Some(language)
     } else if let Some(steam) = steam {
-        LANGUAGES.iter().find(|language| language.steam == steam)
+        LANGUAGES
+            .iter()
+            .position(|language| language.steam == steam)
     } else {
         system.into_iter().find_map(|tag| find(&tag))
     };
-    found.unwrap_or(&LANGUAGES[0])
+    found.unwrap_or(0)
 }
 
 impl Language {
@@ -104,21 +101,37 @@ impl Language {
 /// the desktop.
 #[cfg(not(windows))]
 pub fn app_comments() -> impl Iterator<Item = (&'static str, &'static str)> {
-    (LANGUAGES.iter()).map(|language| (language.code, language.text.menu.comment))
+    (LANGUAGES.iter()).map(|language| (language.code, language.text.app_comment))
 }
 
-/// Texts for adding the app to the app menu and removing it. Only used on Linux.
-#[cfg_attr(windows, allow(dead_code))]
+/// Texts that name the Start menu of Windows or the app menu of a Linux desktop.
 pub struct MenuText {
-    pub help_add: &'static str,
-    pub help_remove: &'static str,
-    pub comment: &'static str,
-    pub added: fn(&str) -> String,
-    pub updated: fn(&str) -> String,
-    pub removed: fn(&str) -> String,
-    pub absent: fn(&str) -> String,
-    pub cannot_use_path: &'static str,
-    pub home_not_found: &'static str,
+    pub name: &'static str,
+    pub add_hint: &'static str,
+    pub remove_hint: &'static str,
+    pub add_title: &'static str,
+    pub remove_title: &'static str,
+    pub added: &'static str,
+    pub updated: &'static str,
+    pub removed: &'static str,
+    pub absent: &'static str,
+}
+
+/// Texts used only in a terminal.
+#[cfg_attr(windows, expect(dead_code))]
+pub struct CliText {
+    /// Takes the name of the program.
+    pub usage: fn(&str) -> String,
+    pub options: &'static str,
+    pub add_to_steam: &'static str,
+    pub remove_from_steam: &'static str,
+    pub add_to_menu: &'static str,
+    pub remove_from_menu: &'static str,
+    pub help: &'static str,
+    pub unknown_option: fn(&str) -> String,
+    pub turn_on_debug: &'static str,
+    pub nothing_changed: &'static str,
+    pub turn_off_debug: &'static str,
 }
 
 /// All texts of one language. Some are functions because word order and plurals differ between
@@ -217,42 +230,55 @@ pub struct Text {
     pub video_files_not_found: &'static str,
     pub file_exists: &'static str,
 
-    // Help and wrong arguments
-    /// Takes the name of the executable.
-    pub help_usage: fn(&str) -> String,
-    pub help_no_folder: &'static str,
-    pub help_options: &'static str,
-    pub help_language_value: &'static str,
-    /// Takes the available languages.
-    pub help_language: fn(&str) -> String,
-    pub help_add_to_steam: &'static str,
-    pub help_remove_from_steam: &'static str,
-    pub help_help: &'static str,
-    /// Takes the available languages.
-    pub unknown_language: fn(&str) -> String,
-    pub unknown_option: fn(&str) -> String,
-
-    #[cfg_attr(windows, expect(dead_code))]
+    // Menu
+    pub open_folder: &'static str,
+    pub leave_folder: &'static str,
+    /// Title of the folder dialog.
+    pub choose_folder: &'static str,
+    /// Followed by the places to add the app to.
+    pub add_app: &'static str,
+    pub remove_app: &'static str,
+    pub steam_library: &'static str,
     pub menu: MenuText,
+    pub language: &'static str,
+    pub automatic: &'static str,
+    pub about: &'static str,
+    pub steam_add_hint: &'static str,
+    pub steam_remove_hint: &'static str,
+
+    // About
+    pub version: fn(&str) -> String,
+    pub unofficial: &'static str,
+    pub made_by_claude: &'static str,
+    pub license: &'static str,
+    pub built_with: &'static str,
+
+    // Adding and removing the app
+    pub working: &'static str,
+    pub try_again: &'static str,
+    /// Description of the app in the app menu.
+    pub app_comment: &'static str,
     #[cfg_attr(not(windows), expect(dead_code))]
-    pub only_on_linux: &'static str,
-    #[cfg_attr(not(windows), expect(dead_code))]
-    pub press_enter: &'static str,
+    pub menu_failed: fn(&str) -> String,
+    #[cfg_attr(windows, expect(dead_code))]
+    pub menu_cannot_use_path: &'static str,
+    pub home_not_found: &'static str,
 
     // Steam library
-    pub steam_added: fn(&str) -> String,
-    pub steam_moved: fn(&str) -> String,
-    pub steam_present: fn(&str) -> String,
-    pub steam_removed: fn(&str) -> String,
-    pub steam_absent: fn(&str) -> String,
+    pub steam_add_title: &'static str,
+    pub steam_remove_title: &'static str,
+    pub steam_added: &'static str,
+    pub steam_moved: &'static str,
+    pub steam_present: &'static str,
+    pub steam_removed: &'static str,
+    pub steam_absent: &'static str,
     pub steam_running: &'static str,
     pub turn_on_debug: &'static str,
-    pub nothing_changed: &'static str,
-    pub restart_steam: &'static str,
+    pub debug_turned_on: &'static str,
     pub debug_not_started: &'static str,
     pub debug_is_on: &'static str,
     pub turn_off_debug: &'static str,
-    pub debug_stays_on: &'static str,
+    pub keep_debug: &'static str,
     pub debug_turns_off: &'static str,
     pub no_account: &'static str,
     pub no_account_folder: &'static str,
@@ -271,6 +297,9 @@ pub struct Text {
     pub steam_cannot_use_path: &'static str,
     pub steam_cannot_use_own_path: &'static str,
 
+    #[cfg_attr(windows, expect(dead_code))]
+    pub cli: CliText,
+
     // Files. These also take the reason given by the system.
     pub cannot_find_app: fn(&std::io::Error) -> String,
     pub cannot_read: fn(&Path, &std::io::Error) -> String,
@@ -284,13 +313,13 @@ pub struct Text {
 mod tests {
     use super::*;
 
-    fn chosen(option: Option<&str>, steam: Option<&str>, system: &[&str]) -> &'static str {
+    fn chosen(own: Option<&str>, steam: Option<&str>, system: &[&str]) -> &'static str {
         let system = system.iter().map(|tag| (*tag).to_owned());
-        choose(option, steam, system).code
+        LANGUAGES[choose(own, steam, system)].code
     }
 
     #[test]
-    fn option_comes_before_steam_and_steam_before_system() {
+    fn chosen_language_comes_before_steam_and_steam_before_system() {
         assert_eq!(chosen(Some("en"), Some("koreana"), &["ko-KR"]), "en");
         assert_eq!(chosen(Some("ko"), Some("english"), &["en-US"]), "ko");
         assert_eq!(chosen(None, Some("koreana"), &["en-US"]), "ko");
@@ -311,10 +340,9 @@ mod tests {
     fn matches_language_tags() {
         for tag in ["ko", "KO", "ko-KR", "ko_KR.UTF-8"] {
             assert!(LANGUAGES[1].is(tag), "{tag}");
-            assert!(supports(tag), "{tag}");
         }
         for tag in ["", "k", "kok", "한국어"] {
-            assert!(!supports(tag), "{tag}");
+            assert!(!LANGUAGES[1].is(tag), "{tag}");
         }
     }
 }
