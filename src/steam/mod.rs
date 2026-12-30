@@ -1,9 +1,12 @@
 //! Finds the Steam folder, the recordings folder of each account and the names of games.
 
+pub mod markers;
+mod vdf;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::vdf::{self, Value};
+use vdf::Value;
 
 /// Difference between a SteamID64 and the account number used as a folder name in `userdata`.
 const STEAM_ID_BASE: u64 = 76_561_197_960_265_728;

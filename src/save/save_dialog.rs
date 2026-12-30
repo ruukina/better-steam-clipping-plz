@@ -8,14 +8,14 @@ use std::time::{Duration, Instant};
 use eframe::egui;
 use eframe::egui::text::CCursorRange;
 
-use crate::confirm::Confirm;
-use crate::dialog;
-use crate::export::{Export, Kind, Output, Size, Span, Status};
-use crate::ffmpeg::{CODECS, Codec, Encoder, Ffmpeg, Quality};
-use crate::file_name::{self, FileName};
-use crate::output_config::{gif, mp4, webp};
-use crate::recording::Recording;
-use crate::text::tr;
+use crate::save::export::{Export, Kind, Output, Size, Span, Status};
+use crate::save::ffmpeg::{CODECS, Codec, Encoder, Ffmpeg, Quality};
+use crate::save::file_name::{self, FileName};
+use crate::save::output_config::{gif, mp4, webp};
+use crate::translation::tr;
+use crate::ui::confirm::Confirm;
+use crate::ui::dialog;
+use crate::video::recording::Recording;
 
 /// Format of a saved file. WebP and GIF are animated images that repeat without sound.
 #[derive(Debug, Clone, Copy, PartialEq)]

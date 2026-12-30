@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 
-use crate::text::tr;
+use crate::translation::tr;
 
 /// How long presses are ignored after the button turns into `Sure?`, so that a double-click does
 /// not confirm.

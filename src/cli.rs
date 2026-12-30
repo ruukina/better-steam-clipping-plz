@@ -6,9 +6,8 @@
 use std::ffi::OsString;
 use std::io::Write;
 
-use crate::registration::{self, Action, Failure, Outcome, Place};
-use crate::steam_library;
-use crate::text::tr;
+use crate::registration::{self, Action, Failure, Outcome, Place, steam_library};
+use crate::translation::tr;
 
 const OPTIONS: [(&str, Action, Place); 4] = [
     ("--add-to-steam", Action::Add, Place::SteamLibrary),

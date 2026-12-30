@@ -16,7 +16,7 @@ use windows::Win32::UI::Shell::{
 use windows::core::{HSTRING, Interface};
 
 use crate::registration::{Action, Failure};
-use crate::text::tr;
+use crate::translation::tr;
 
 /// Runs in a thread of its own, because the shortcut is made with COM.
 pub fn change(action: Action) -> Result<&'static str, Failure> {

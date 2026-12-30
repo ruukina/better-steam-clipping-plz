@@ -5,8 +5,8 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::text::{self, tr};
-use crate::timeline::Timeline;
+use crate::translation::{self, tr};
+use crate::video::timeline::Timeline;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SteamMarker {
@@ -41,7 +41,7 @@ pub fn read(manifest: &Path, timeline: &Timeline, steam: Option<&Path>) -> Vec<S
         .and_then(|steam| {
             let file = format!("appcache/stats/UserGameStatsSchema_{app_id}.bin");
             let schema = std::fs::read(steam.join(file)).ok()?;
-            Some(achievement_names(&schema, text::steam_language()))
+            Some(achievement_names(&schema, translation::steam_language()))
         })
         .unwrap_or_default();
 

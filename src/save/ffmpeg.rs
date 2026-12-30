@@ -4,7 +4,7 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use crate::output_config::mp4::{cpu, nvidia};
+use crate::save::output_config::mp4::{cpu, nvidia};
 
 /// Highest first.
 #[derive(Debug, Clone, Copy, PartialEq)]

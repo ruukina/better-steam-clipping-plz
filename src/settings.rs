@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::text::tr;
+use crate::translation::tr;
 
 /// The code of the language chosen by the user.
 pub fn language() -> Option<String> {

@@ -3,9 +3,9 @@
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
 
-use crate::editor::{Editor, Marker};
-use crate::steam_markers::SteamMarker;
-use crate::timeline::Timeline;
+use crate::steam::markers::SteamMarker;
+use crate::video::editor::{Editor, Marker};
+use crate::video::timeline::Timeline;
 
 const BAR_HEIGHT: f32 = 22.0;
 const HANDLE: egui::Vec2 = egui::vec2(16.0, 16.0);

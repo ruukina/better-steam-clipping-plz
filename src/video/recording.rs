@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local, NaiveDateTime};
 
-use crate::text::tr;
+use crate::translation::tr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {

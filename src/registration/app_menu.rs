@@ -8,13 +8,13 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::registration::{Action, Failure};
-use crate::text::{self, tr};
+use crate::translation::{self, tr};
 
 const ID: &str = env!("CARGO_PKG_NAME");
 
 macro_rules! icons {
     ($($size:literal)*) => {
-        [$(($size, include_bytes!(concat!("../assets/icon/", $size, ".png")).as_slice())),*]
+        [$(($size, include_bytes!(concat!("../../assets/icon/", $size, ".png")).as_slice())),*]
     };
 }
 const ICONS: [(u32, &[u8]); 8] = icons!(16 24 32 48 64 128 256 512);
@@ -96,7 +96,7 @@ fn refresh_icons(data: &Path) {
 
 /// Content of the `.desktop` file. `None` if the path cannot be written in it.
 fn entry(exe: &Path) -> Option<String> {
-    let comments: String = text::app_comments()
+    let comments: String = translation::app_comments()
         .map(|(language, comment)| match language {
             "en" => format!("Comment={comment}\n"),
             _ => format!("Comment[{language}]={comment}\n"),

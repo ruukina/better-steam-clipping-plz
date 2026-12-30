@@ -2,42 +2,20 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod about;
 mod app;
 #[cfg(not(windows))]
-mod app_menu;
-#[cfg(not(windows))]
 mod cli;
-mod confirm;
-mod dialog;
-mod editor;
-mod export;
-mod ffmpeg;
-mod file_name;
-mod library;
-mod menu;
-mod mpv_render;
-mod notice;
-mod output_config;
-mod player;
-mod playlist;
-mod recording;
 mod registration;
-mod save_dialog;
+mod save;
 mod settings;
-mod shortcuts;
-#[cfg(windows)]
-mod start_menu;
 mod steam;
-mod steam_library;
-mod steam_markers;
-mod text;
-mod timeline;
-mod title_bar;
-mod track_bar;
-mod vdf;
+mod translation;
+mod ui;
+mod video;
 
 use eframe::egui;
+
+use crate::ui::title_bar;
 
 const NAME: &str = "Better Steam Clipping Plz";
 const ICON: &[u8] = include_bytes!("../assets/icon/256.png");
@@ -48,7 +26,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn main() -> eframe::Result {
     let language = settings::language();
-    text::set_language(language.as_deref(), steam::language().as_deref());
+    translation::set_language(language.as_deref(), steam::language().as_deref());
     #[cfg(not(windows))]
     {
         let args: Vec<_> = std::env::args_os().skip(1).collect();

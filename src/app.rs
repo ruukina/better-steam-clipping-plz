@@ -8,23 +8,24 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 
-use crate::about::About;
-use crate::confirm::Confirm;
-use crate::dialog;
-use crate::editor::{CannotAdd, Clip, Editor, MAX_CLIPS, Marker};
-use crate::export::Span;
 use crate::format_time;
-use crate::library::{Change, Library};
-use crate::menu::{self, Choice};
-use crate::notice::Notice;
-use crate::player::Player;
-use crate::recording::Recording;
 use crate::registration::Registration;
-use crate::save_dialog::{ClipRow, SaveDialog};
-use crate::text::{self, tr};
-use crate::timeline::Timeline;
-use crate::track_bar::{self, Action, Drag};
-use crate::{settings, steam, title_bar};
+use crate::save::export::Span;
+use crate::save::save_dialog::{ClipRow, SaveDialog};
+use crate::translation::{self, tr};
+use crate::ui::about::About;
+use crate::ui::confirm::Confirm;
+use crate::ui::dialog;
+use crate::ui::library::{Change, Library};
+use crate::ui::menu::{self, Choice};
+use crate::ui::notice::Notice;
+use crate::ui::title_bar;
+use crate::ui::track_bar::{self, Action, Drag};
+use crate::video::editor::{CannotAdd, Clip, Editor, MAX_CLIPS, Marker};
+use crate::video::player::Player;
+use crate::video::recording::Recording;
+use crate::video::timeline::Timeline;
+use crate::{settings, steam};
 
 /// Width of the video area at the start, if the screen is large enough.
 const VIDEO_WIDTH: f32 = 1472.0;
@@ -371,7 +372,7 @@ impl App {
     /// Changes the language and remembers it. `None` follows Steam.
     fn set_language(&mut self, code: Option<&str>, ctx: &egui::Context) {
         self.language = code.map(str::to_owned);
-        text::set_language(code, steam::language().as_deref());
+        translation::set_language(code, steam::language().as_deref());
         if let Err(message) = settings::set_language(code) {
             self.notice.set(message);
         }

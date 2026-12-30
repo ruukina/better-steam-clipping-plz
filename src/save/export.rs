@@ -8,10 +8,10 @@ use std::thread::JoinHandle;
 
 use eframe::egui;
 
-use crate::ffmpeg::{Encoder, Ffmpeg, Quality, strings};
-use crate::output_config::{SCALER, gif, webp};
-use crate::playlist::{self, PlaylistDir};
-use crate::text::tr;
+use crate::save::ffmpeg::{Encoder, Ffmpeg, Quality, strings};
+use crate::save::output_config::{SCALER, gif, webp};
+use crate::translation::tr;
+use crate::video::playlist::{self, PlaylistDir};
 
 /// The part to cut. Times are as written in the video.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -480,7 +480,7 @@ fn output_args(output: &Output) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffmpeg::Codec;
+    use crate::save::ffmpeg::Codec;
     use crate::test_dir;
 
     fn output(kind: Kind) -> Output {

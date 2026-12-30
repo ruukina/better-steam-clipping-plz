@@ -3,20 +3,25 @@
 //! The work runs in another thread. Results that need no answer are shown as a notice, and
 //! questions and failures in a dialog.
 
+#[cfg(not(windows))]
+mod app_menu;
+mod shortcuts;
+#[cfg(windows)]
+mod start_menu;
+pub mod steam_library;
+
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
 
-use crate::notice::{self, Notice};
-use crate::text::tr;
-use crate::{dialog, steam_library};
+use crate::translation::tr;
+use crate::ui::dialog;
+use crate::ui::notice::{self, Notice};
 
-#[cfg(not(windows))]
-use crate::app_menu;
 #[cfg(windows)]
-use crate::start_menu as app_menu;
+use start_menu as app_menu;
 
 /// Most work is done sooner. Showing that it is in progress would only flicker.
 const WORKING_DELAY: Duration = Duration::from_millis(300);

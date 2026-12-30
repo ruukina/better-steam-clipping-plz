@@ -2,8 +2,9 @@
 
 use eframe::egui;
 
-use crate::text::tr;
-use crate::{ICON, NAME, dialog};
+use crate::translation::tr;
+use crate::ui::dialog;
+use crate::{ICON, NAME};
 
 const TAGLINE: &str = "Please improve the Steam recording editor. Until then...";
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");

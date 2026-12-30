@@ -3,8 +3,8 @@
 //!
 //! A `QUALITY` has one value for each of high, medium and low, in this order.
 
-use crate::export::Size;
-use crate::ffmpeg::{Codec, Quality};
+use crate::save::export::Size;
+use crate::save::ffmpeg::{Codec, Quality};
 
 /// How frames are resized. One of the `flags` of ffmpeg's `scale` filter.
 pub const SCALER: &str = "lanczos";

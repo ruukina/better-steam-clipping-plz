@@ -4,8 +4,8 @@ use eframe::egui;
 use eframe::egui::containers::menu::SubMenuButton;
 
 use crate::registration::{Action, Place};
-use crate::text::{self, tr};
-use crate::title_bar;
+use crate::translation::{self, tr};
+use crate::ui::title_bar;
 
 /// What the user chose in the menu.
 pub enum Choice {
@@ -75,7 +75,7 @@ pub fn show(ui: &mut egui::Ui, state: &State) -> Option<Choice> {
         ui.separator();
 
         SubMenuButton::new(tr().language).ui(ui, |ui| {
-            let languages = text::languages().map(|(code, name)| (Some(code), name));
+            let languages = translation::languages().map(|(code, name)| (Some(code), name));
             for (code, name) in std::iter::once((None, tr().automatic)).chain(languages) {
                 if ui.radio(state.language == code, name).clicked() {
                     choice = Some(Choice::Language(code));

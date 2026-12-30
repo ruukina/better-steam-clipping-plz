@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 
-use crate::title_bar;
+use crate::ui::title_bar;
 
 /// How long a message stays.
 const SHOWN_FOR: Duration = Duration::from_secs(4);

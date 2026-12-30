@@ -13,10 +13,10 @@ use eframe::{egui, egui_glow};
 use libmpv2::events::{Event, PropertyData};
 use libmpv2::{Format, Mpv};
 
-use crate::mpv_render::RenderContext;
-use crate::playlist::{self, PlaylistDir};
-use crate::steam_markers::{self, SteamMarker};
-use crate::timeline::Timeline;
+use crate::steam::markers::{self, SteamMarker};
+use crate::video::mpv_render::RenderContext;
+use crate::video::playlist::{self, PlaylistDir};
+use crate::video::timeline::Timeline;
 
 struct Target {
     fbo: glow::Framebuffer,
@@ -340,7 +340,7 @@ impl Player {
             });
             let segments = match read {
                 Ok((timeline, segments)) => {
-                    let markers = steam_markers::read(&manifest, &timeline, steam.as_deref());
+                    let markers = markers::read(&manifest, &timeline, steam.as_deref());
                     send(Ok((timeline, markers)));
                     segments
                 }
@@ -513,7 +513,7 @@ impl Player {
     /// Reads the names of the Steam markers again, in the current language.
     pub fn reload_steam_markers(&mut self, manifest: &Path, steam: Option<&Path>) {
         if let Some(timeline) = &self.timeline {
-            self.steam_markers = steam_markers::read(manifest, timeline, steam).into();
+            self.steam_markers = markers::read(manifest, timeline, steam).into();
         }
     }
 

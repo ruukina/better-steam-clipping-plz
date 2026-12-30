@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::timeline::Timeline;
+use crate::video::timeline::Timeline;
 
 /// Length of a new clip in seconds.
 const NEW_CLIP_SECONDS: f64 = 30.0;

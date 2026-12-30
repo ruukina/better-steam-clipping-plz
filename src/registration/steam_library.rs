@@ -11,10 +11,10 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tungstenite::Message;
 
+use crate::registration::shortcuts::{self, Change};
 use crate::registration::{Action, Failure, Outcome};
-use crate::shortcuts::{self, Change};
 use crate::steam::{self, Account};
-use crate::text::tr;
+use crate::translation::tr;
 
 /// Steam's debug port.
 const PORT: u16 = 8080;
@@ -28,12 +28,12 @@ const SCRIPT: &str = include_str!("steam_library.js");
 /// The images, their type numbers for a running Steam, and the endings of their file names in the
 /// `grid` folder.
 const ARTWORK: [(&[u8], u8, &str); 4] = [
-    (include_bytes!("../assets/steam/capsule.png"), 0, "p"),
-    (include_bytes!("../assets/steam/hero.png"), 1, "_hero"),
-    (include_bytes!("../assets/steam/logo.png"), 2, "_logo"),
-    (include_bytes!("../assets/steam/header.png"), 3, ""),
+    (include_bytes!("../../assets/steam/capsule.png"), 0, "p"),
+    (include_bytes!("../../assets/steam/hero.png"), 1, "_hero"),
+    (include_bytes!("../../assets/steam/logo.png"), 2, "_logo"),
+    (include_bytes!("../../assets/steam/header.png"), 3, ""),
 ];
-const ICON: &[u8] = include_bytes!("../assets/steam/icon.png");
+const ICON: &[u8] = include_bytes!("../../assets/steam/icon.png");
 
 /// Uses the file if Steam is not running, and the debug port if it is.
 pub fn change(action: Action) -> Result<Outcome, Failure> {

@@ -7,8 +7,8 @@ use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use crate::recording::parse_duration;
-use crate::timeline::Timeline;
+use crate::video::recording::parse_duration;
+use crate::video::timeline::Timeline;
 
 /// The initialization file and segment files of the video track.
 pub fn video_files(manifest: &Path) -> io::Result<(PathBuf, Vec<PathBuf>)> {

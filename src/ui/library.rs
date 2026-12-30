@@ -6,9 +6,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use eframe::egui;
 
-use crate::recording::{self, Kind, Recording};
 use crate::steam::{self, Account};
-use crate::text::tr;
+use crate::translation::tr;
+use crate::video::recording::{self, Kind, Recording};
 
 const THUMBNAIL_SIZE: egui::Vec2 = egui::vec2(128.0, 72.0);
 
@@ -538,7 +538,7 @@ fn format_length(seconds: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{count_games, format_length};
-    use crate::recording::{Kind, Recording};
+    use crate::video::recording::{Kind, Recording};
 
     #[test]
     fn counts_games_in_list_order() {
