@@ -56,7 +56,13 @@
       if (layout === mouse) SteamClient.Input.ClearSelectedConfigForApp(id, index, 0);
     });
 
-  const list = () => appStore.allApps.filter((app) => app.app_type === 1 << 30);
+  // Steam also lists the apps of other PCs signed in to the same account, for Remote Play. This PC
+  // has the ID 0.
+  const isHere = (app) => {
+    const clients = app.per_client_data ?? [];
+    return clients.length === 0 || clients.some((client) => client.clientid === "0");
+  };
+  const list = () => appStore.allApps.filter((app) => app.app_type === 1 << 30 && isHere(app));
   const shortcuts = [];
   for (const app of list()) {
     shortcuts.push({ id: app.appid, ...(await details(app.appid)) });
