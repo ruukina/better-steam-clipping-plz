@@ -35,9 +35,7 @@ Steam으로 녹화한 영상에서 원하는 장면을 잘라 파일로 저장�
 ## 필요한 것
 
 - Windows 또는 Linux (64비트)
-- Rust 1.96 이상
-- libmpv 0.35 이상
-- ffmpeg
+- (Linux only) glibc 2.36 이상, ffmpeg
 
 ## 테스트한 환경
 
@@ -47,7 +45,15 @@ Steam으로 녹화한 영상에서 원하는 장면을 잘라 파일로 저장�
 | Arch Linux (GNOME Wayland, gamescope 세션) | NVIDIA RTX 5080 |
 | SteamOS 3.10 (Gaming Mode) | AMD RX 9070 XT |
 
+## 내려받아 실행하기
+
+1. [Releases](https://github.com/ruukina/better-steam-clipping-plz/releases)에서 운영체제에 맞는 파일을 받습니다.
+1. 원하는 폴더에 풀고 `better-steam-clipping-plz`를 실행합니다.
+   - Windows에서 `Windows의 PC 보호` 창이 나오면 `추가 정보` → `실행`을 누릅니다.
+
 ## 빌드하고 실행하기
+
+Rust 1.96 이상, libmpv 0.35 이상, ffmpeg이 필요합니다.
 
 ```sh
 cargo install --locked --path .

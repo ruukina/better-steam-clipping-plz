@@ -35,9 +35,7 @@ This app was developed 100% by Claude.
 ## What you need
 
 - Windows or Linux (64-bit)
-- Rust 1.96 or later
-- libmpv 0.35 or later
-- ffmpeg
+- (Linux only) glibc 2.36 or later, ffmpeg
 
 ## Where it was tested
 
@@ -47,7 +45,15 @@ This app was developed 100% by Claude.
 | Arch Linux (GNOME Wayland, gamescope session) | NVIDIA RTX 5080 |
 | SteamOS 3.10 (Gaming Mode) | AMD RX 9070 XT |
 
+## Download and run
+
+1. Download the file for your operating system from [Releases](https://github.com/ruukina/better-steam-clipping-plz/releases).
+1. Extract it to a folder of your choice and run `better-steam-clipping-plz`.
+   - If Windows shows `Windows protected your PC`, press `More info` → `Run anyway`.
+
 ## Build and run
+
+You need Rust 1.96 or later, libmpv 0.35 or later, and ffmpeg.
 
 ```sh
 cargo install --locked --path .
