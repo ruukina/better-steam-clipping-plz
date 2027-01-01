@@ -52,7 +52,8 @@ impl About {
                 .show(ui, |ui| {
                     ui.weak("GitHub");
                     let address = REPOSITORY.trim_start_matches("https://");
-                    ui.hyperlink_to(address, REPOSITORY);
+                    let readme = format!("{REPOSITORY}/blob/main/{}", tr().readme);
+                    ui.hyperlink_to(address, readme);
                     ui.end_row();
                     ui.weak(tr().license);
                     ui.label(env!("CARGO_PKG_LICENSE"));

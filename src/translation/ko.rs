@@ -136,6 +136,7 @@ pub const TEXT: Text = Text {
     unofficial: "Valve와 관계없는 비공식 앱입니다.",
     made_by_claude: "이 앱은 100% Claude가 개발했습니다.",
     license: "라이선스",
+    readme: "README.ko.md",
     built_with: "사용한 것",
 
     // Adding and removing the app

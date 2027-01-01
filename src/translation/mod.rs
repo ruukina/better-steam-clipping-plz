@@ -253,6 +253,8 @@ pub struct Text {
     pub unofficial: &'static str,
     pub made_by_claude: &'static str,
     pub license: &'static str,
+    /// The README file in this language.
+    pub readme: &'static str,
     pub built_with: &'static str,
 
     // Adding and removing the app

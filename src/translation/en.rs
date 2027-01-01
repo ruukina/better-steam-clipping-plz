@@ -141,6 +141,7 @@ pub const TEXT: Text = Text {
     unofficial: "This is an unofficial app and is not affiliated with Valve.",
     made_by_claude: "This app was developed 100% by Claude.",
     license: "License",
+    readme: "README.md",
     built_with: "Built with",
 
     // Adding and removing the app
