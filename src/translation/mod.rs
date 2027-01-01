@@ -168,6 +168,8 @@ pub struct Text {
     pub next_frame: &'static str,
     pub previous_keyframe: &'static str,
     pub next_keyframe: &'static str,
+    pub screenshot: &'static str,
+    pub screenshot_failed: fn(&str) -> String,
     /// Takes the number of the selected clip.
     pub play_clip: fn(Option<usize>) -> String,
     pub from_start: &'static str,

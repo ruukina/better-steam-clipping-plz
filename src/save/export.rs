@@ -9,7 +9,7 @@ use std::thread::JoinHandle;
 use eframe::egui;
 
 use crate::save::ffmpeg::{Encoder, Ffmpeg, Quality, strings};
-use crate::save::output_config::{SCALER, gif, webp};
+use crate::save::output_config::{SCALER, gif, png, webp};
 use crate::translation::tr;
 use crate::video::playlist::{self, PlaylistDir};
 
@@ -43,6 +43,8 @@ pub enum Kind {
     },
     WebP(Quality),
     Gif,
+    /// Only the first frame.
+    Png,
 }
 
 /// One file to make.
@@ -126,6 +128,13 @@ impl Export {
         self.shared.lock().statuses.clone()
     }
 
+    /// Waits until every file is finished.
+    pub fn wait(mut self) {
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+
     /// Deletes the unfinished file and keeps the finished ones.
     pub fn cancel(&self) {
         let mut state = self.shared.lock();
@@ -157,8 +166,11 @@ impl From<io::Error> for Stop {
 }
 
 fn save_all(ffmpeg: &Ffmpeg, manifest: &Path, outputs: &[Output], shared: &Shared) {
-    // Kept apart from the playlist of the video being played.
-    let source = PlaylistDir::create("save").and_then(|dir| {
+    // Kept apart from the playlist of the video being played. Screenshots can be saved at the same
+    // time as clips.
+    let screenshot = outputs.iter().any(|output| output.kind == Kind::Png);
+    let purpose = if screenshot { "screenshot" } else { "save" };
+    let source = PlaylistDir::create(purpose).and_then(|dir| {
         let playlist = dir.write(manifest)?;
         Ok((dir, playlist))
     });
@@ -381,6 +393,7 @@ fn video_filter(output: &Output) -> String {
     // same.
     let color = match output.kind {
         Kind::WebP(_) => "out_color_matrix=bt601:out_range=tv",
+        Kind::Png => "flags=lanczos+accurate_rnd+full_chroma_int",
         _ => "",
     };
     let options: Vec<String> = scale
@@ -394,6 +407,9 @@ fn video_filter(output: &Output) -> String {
     match output.kind {
         Kind::Mp4 { encoder, .. } => filter += &format!(",{}", encoder.frame_filter()),
         Kind::WebP(_) => filter += ",format=yuv420p",
+        // Without the sRGB mark, the file says BT.709, and some programs show it brighter than the
+        // video.
+        Kind::Png => filter += ",format=rgb24,setparams=color_trc=iec61966-2-1",
         Kind::Gif => {}
     }
     filter
@@ -475,6 +491,20 @@ fn output_args(output: &Output) -> Vec<String> {
             ]));
         }
         Kind::Gif => args.extend(strings(&["-c:v", "gif", "-loop", "0", "-f", "gif"])),
+        Kind::Png => args.extend(strings(&[
+            "-frames:v",
+            "1",
+            "-update",
+            "1",
+            "-c:v",
+            "png",
+            "-compression_level",
+            &png::COMPRESSION_LEVEL.to_string(),
+            "-pred",
+            png::PREDICTION,
+            "-f",
+            "image2",
+        ])),
     }
     // Copied sound is also cut at the start and end of the clip.
     args.extend(strings(&["-ss", "0", "-t"]));

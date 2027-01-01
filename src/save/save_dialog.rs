@@ -289,7 +289,7 @@ impl Settings {
 }
 
 /// The ffmpeg used for saving.
-enum Tools {
+pub enum Tools {
     /// The app has just started and is finding out which encoders work.
     Checking(Receiver<Option<Ffmpeg>>),
     Ready(Ffmpeg),
@@ -496,6 +496,8 @@ pub struct SaveDialog {
     source: Source,
     /// File names of the videos opened in this run.
     names: HashMap<PathBuf, FileName>,
+    /// The name suggested for the open video.
+    default_name: FileName,
     /// Whether the name field had keyboard focus before the mouse was pressed.
     name_focused: bool,
     /// Whether to save each clip.
@@ -523,6 +525,7 @@ impl SaveDialog {
             recording: PathBuf::new(),
             source: Source::default(),
             names: HashMap::new(),
+            default_name: FileName::default(),
             name_focused: false,
             checked: Vec::new(),
             existing: ExistingFiles::default(),
@@ -547,9 +550,27 @@ impl SaveDialog {
             resolution: recording.resolution,
             frame_rate: None,
         };
+        self.default_name = default_name(recording);
         self.names
             .entry(recording.manifest.clone())
-            .or_insert_with(|| default_name(recording));
+            .or_insert_with(|| self.default_name.clone());
+    }
+
+    /// The name suggested for files saved from the open video.
+    pub fn default_name(&self) -> &str {
+        self.default_name.trimmed()
+    }
+
+    /// The folder where files are saved.
+    pub fn folder(&self, steam_folder: Option<PathBuf>) -> Option<PathBuf> {
+        (self.folder.clone())
+            .or(steam_folder)
+            .or_else(system_folder)
+    }
+
+    pub fn tools(&mut self) -> &Tools {
+        self.tools.poll();
+        &self.tools
     }
 
     pub fn open(&mut self, clip_count: usize, frame_rate: Option<f64>) {

@@ -59,6 +59,8 @@ pub const TEXT: Text = Text {
     next_frame: "Next frame (→)",
     previous_keyframe: "Previous keyframe (Ctrl+←)",
     next_keyframe: "Next keyframe (Ctrl+→)",
+    screenshot: "Screenshot (D)",
+    screenshot_failed: |error| format!("Cannot save the screenshot: {error}"),
     play_clip: |number| match number {
         Some(number) => format!("Play Clip {number}"),
         None => "Play Clip".to_owned(),

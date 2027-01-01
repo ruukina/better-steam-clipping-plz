@@ -120,6 +120,14 @@ pub mod gif {
     pub const DITHER: &str = "sierra2_4a";
 }
 
+/// Screenshots.
+pub mod png {
+    /// From `1`, the fastest, to `9`, the smallest files. The picture is always the same. `1` takes
+    /// a fifth of the time of ffmpeg's default and makes files about 18% larger.
+    pub const COMPRESSION_LEVEL: u32 = 1;
+    pub const PREDICTION: &str = "mixed";
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -11,7 +11,8 @@ use eframe::egui;
 use crate::format_time;
 use crate::registration::Registration;
 use crate::save::export::Span;
-use crate::save::save_dialog::{ClipRow, SaveDialog};
+use crate::save::save_dialog::{ClipRow, SaveDialog, Tools};
+use crate::save::screenshot::{self, Screenshot};
 use crate::translation::{self, tr};
 use crate::ui::about::About;
 use crate::ui::confirm::Confirm;
@@ -112,6 +113,8 @@ pub struct App {
     /// Whether the mouse is still on the play button after pressing it. The tooltip is hidden
     /// meanwhile.
     clicked_play: bool,
+    /// The same for the screenshot button.
+    clicked_screenshot: bool,
     confirm_delete: Confirm,
     /// The clip the list was last scrolled to.
     revealed_clip: Option<usize>,
@@ -119,6 +122,8 @@ pub struct App {
     /// The clips when the save dialog was opened. They stay visible even if the video files
     /// disappear while saving.
     save_clips: Vec<ClipRow>,
+    /// The screenshot being saved.
+    screenshot: Option<Screenshot>,
     registration: Registration,
     about: About,
     notice: Notice,
@@ -192,6 +197,13 @@ impl eframe::App for App {
         egui::Panel::bottom("controls").show(ui, |ui| self.controls(ui));
 
         self.show_save_dialog(ui.ctx(), frame);
+        if let Some(result) = self.screenshot.as_ref().and_then(Screenshot::result) {
+            self.screenshot = None;
+            match result {
+                Ok(path) => self.notice.set_path(path),
+                Err(message) => self.notice.set(message),
+            }
+        }
         self.about.show(ui.ctx());
         self.registration.show(ui.ctx(), &mut self.notice);
         self.notice.show(ui.ctx());
@@ -223,6 +235,9 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        if let Some(screenshot) = self.screenshot.take() {
+            screenshot.finish();
+        }
         self.save_dialog.shutdown();
         self.player.shutdown(gl);
     }
@@ -251,10 +266,12 @@ impl App {
             held_step: None,
             clicked_step: None,
             clicked_play: false,
+            clicked_screenshot: false,
             confirm_delete: Confirm::default(),
             revealed_clip: None,
             save_dialog: SaveDialog::new(&cc.egui_ctx),
             save_clips: Vec::new(),
+            screenshot: None,
             registration: Registration::new(),
             about: About::default(),
             notice: Notice::default(),
@@ -564,7 +581,11 @@ impl App {
                 |ui| {
                     ui.set_min_height(ROW_HEIGHT);
                     self.buttons(ui, timeline.as_deref());
-                    self.controls_width = ui.min_rect().width() + 16.0;
+                    let screenshot_width = ui.spacing().item_spacing.x + STEP_WIDTH;
+                    self.controls_width = ui.min_rect().width() + screenshot_width + 16.0;
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.screenshot_button(ui, timeline.as_deref());
+                    });
                 },
             );
         });
@@ -666,7 +687,7 @@ impl App {
             }
         }
         self.hold_step(ui.ctx(), held, timeline);
-        ui.add_space(16.0);
+        ui.add_space(8.0);
 
         let gpu_decoding = self.player.gpu_decoding();
         if let Some(timeline) = timeline
@@ -713,6 +734,57 @@ impl App {
         }
         if !self.clicked_play {
             button.on_hover_text(hint);
+        }
+    }
+
+    /// The button that saves the frame being shown, at the right end of the row. Only works while
+    /// paused.
+    fn screenshot_button(&mut self, ui: &mut egui::Ui, timeline: Option<&Timeline>) {
+        let hint = tr().screenshot;
+        let ready = !self.player.playing() && self.screenshot.is_none();
+        let button = ui
+            .add_enabled_ui(ready, |ui| {
+                transport_button(ui, Face::Camera, STEP_WIDTH, egui::Sense::click(), hint)
+            })
+            .inner;
+        self.clicked_screenshot &= button.hovered();
+        self.clicked_screenshot |= button.is_pointer_button_down_on();
+        if (button.clicked() || self.shortcut(ui.ctx(), egui::Key::D))
+            && ready
+            && let Some(timeline) = timeline
+        {
+            self.take_screenshot(ui.ctx(), timeline);
+        }
+        if !self.clicked_screenshot {
+            button.on_hover_text(hint).on_disabled_hover_text(hint);
+        }
+    }
+
+    fn take_screenshot(&mut self, ctx: &egui::Context, timeline: &Timeline) {
+        let Some(frame) = self.editor().map(|editor| editor.focused_frame()) else {
+            return;
+        };
+        let folder = self.save_dialog.folder(self.library.export_dir());
+        let (Some(manifest), Some(folder)) = (self.current.clone(), folder) else {
+            return;
+        };
+        let name = format!(
+            "{} {}",
+            self.save_dialog.default_name(),
+            screenshot::position_text(timeline.elapsed(frame))
+        );
+        let frame = span(timeline, frame, frame);
+        match self.save_dialog.tools() {
+            Tools::Ready(ffmpeg) => {
+                let screenshot = Screenshot::start(ffmpeg, manifest, frame, &folder, &name, ctx);
+                self.screenshot = Some(screenshot);
+            }
+            Tools::Missing => {
+                let message = (tr().screenshot_failed)(tr().ffmpeg_not_found);
+                self.notice.set(message);
+            }
+            // Only for about a second after the app starts.
+            Tools::Checking(_) => {}
         }
     }
 
@@ -900,11 +972,16 @@ impl App {
 fn clip_row(timeline: &Timeline, clip: Clip) -> ClipRow {
     ClipRow {
         text: clip_text(timeline, clip),
-        span: Span {
-            recording_start: timeline.file_start(),
-            start: timeline.time(clip.start),
-            length: timeline.length(clip.start, clip.end),
-        },
+        span: span(timeline, clip.start, clip.end),
+    }
+}
+
+/// The part from frame `start` to frame `end`, including both.
+fn span(timeline: &Timeline, start: usize, end: usize) -> Span {
+    Span {
+        recording_start: timeline.file_start(),
+        start: timeline.time(start),
+        length: timeline.length(start, end),
     }
 }
 
@@ -957,7 +1034,7 @@ enum Direction {
     Forward,
 }
 
-/// What is drawn on the play and step buttons.
+/// What is drawn on the play, step and screenshot buttons.
 #[derive(Clone, Copy)]
 enum Face {
     Play,
@@ -966,6 +1043,7 @@ enum Face {
     Frame(Direction),
     /// Two triangles.
     Keyframe(Direction),
+    Camera,
     Text(&'static str),
 }
 
@@ -1035,6 +1113,18 @@ fn paint_icon(painter: &egui::Painter, center: egui::Pos2, face: Face, color: eg
             for x in [-5.0, 5.0] {
                 triangle(x, egui::vec2(10.0, 13.0), direction);
             }
+        }
+        Face::Camera => {
+            let stroke = egui::Stroke::new(1.5, color);
+            let body =
+                egui::Rect::from_center_size(center + egui::vec2(0.0, 1.5), egui::vec2(22.0, 15.0));
+            painter.rect_stroke(body, 2.5, stroke, egui::StrokeKind::Inside);
+            painter.circle_stroke(body.center(), 4.0, stroke);
+            let top = egui::Rect::from_center_size(
+                egui::pos2(center.x, body.top() - 1.0),
+                egui::vec2(9.0, 3.0),
+            );
+            painter.rect_filled(top, 1.0, color);
         }
         Face::Text(_) => {}
     }
