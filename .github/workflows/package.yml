@@ -1,0 +1,59 @@
+# Builds the portable packages. A version tag such as v0.1.0 also puts them in a draft release.
+name: Package
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ubuntu-26.04
+    strategy:
+      matrix:
+        include:
+          - os: linux
+            image: debian:12
+          - os: windows
+            image: debian:13
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the tag matches the version of the app
+        if: github.ref_type == 'tag'
+        run: grep -Fx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+
+      - name: Build the package
+        run: |
+          podman run --rm -v "$PWD:/src" -w /src docker.io/library/${{ matrix.image }} \
+              bash -c 'packaging/${{ matrix.os }}/setup.sh && packaging/${{ matrix.os }}/package.sh'
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.os }}
+          path: target/packaging/${{ matrix.os }}/better-steam-clipping-plz-*
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+          merge-multiple: true
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" \
+              --draft --verify-tag --title "$GITHUB_REF_NAME" --notes ""
