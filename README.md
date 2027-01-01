@@ -35,7 +35,7 @@ This app was developed 100% by Claude.
 ## What you need
 
 - Windows or Linux (64-bit)
-- Rust 1.95 or later
+- Rust 1.96 or later
 - libmpv 0.35 or later
 - ffmpeg
 

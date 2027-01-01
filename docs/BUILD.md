@@ -8,7 +8,7 @@ This guide assumes that the location where `cargo install` installs programs is 
 
 ## What you need
 
-- **Rust 1.95 or later**
+- **Rust 1.96 or later**
 - **libmpv 0.35 or later** (client API 2.x)
   - Needed to play videos.
   - It must include:
@@ -51,13 +51,13 @@ Put the source in a folder whose path has only English letters, numbers, `-`, `_
    rustup toolchain install stable-x86_64-pc-windows-gnu
    ```
 
-1. Make a `tools` folder in the top folder of the source, then download the following and extract them there. If a file under `File to check` is not in that location, rename the folders to match.
+1. Make a `tools` folder in the top folder of the source, then download the following and extract them there. Make or rename folders so that each file under `File to check` is in that location.
 
    | Download | File name | File to check |
    |---|---|---|
-   | [MinGW-w64](https://github.com/brechtsanders/winlibs_mingw/releases) | Has `x86_64-posix-seh` and `msvcrt` | `tools\mingw64\bin\gcc.exe` |
-   | [libmpv](https://github.com/shinchiro/mpv-winbuild-cmake/releases) | Starts with `mpv-dev-x86_64` and does not have `-v3` | `tools\mpv\libmpv-2.dll` |
-   | [ffmpeg](https://github.com/GyanD/codexffmpeg/releases) | Has `essentials_build` | `tools\ffmpeg\bin\ffmpeg.exe` |
+   | [MinGW-w64](https://github.com/brechtsanders/winlibs_mingw/releases) | `winlibs-x86_64-posix-seh-gcc-*-mingw-w64msvcrt-*.7z` | `tools\mingw64\bin\gcc.exe` |
+   | [libmpv](https://github.com/shinchiro/mpv-winbuild-cmake/releases) | `mpv-dev-x86_64-<date>-*.7z` | `tools\mpv\libmpv-2.dll` |
+   | [ffmpeg](https://github.com/GyanD/codexffmpeg/releases) | `ffmpeg-*-full_build.7z` | `tools\ffmpeg\bin\ffmpeg.exe` |
 
 1. Build and install the app.
 

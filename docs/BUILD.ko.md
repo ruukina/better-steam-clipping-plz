@@ -8,7 +8,7 @@
 
 ## 필요한 것
 
-- **Rust 1.95 이상**
+- **Rust 1.96 이상**
 - **libmpv 0.35 이상** (client API 2.x)
   - 영상 재생에 필요합니다.
   - 다음 기능이 들어 있어야 합니다.
@@ -51,13 +51,13 @@
    rustup toolchain install stable-x86_64-pc-windows-gnu
    ```
 
-1. 다음을 받아서 소스의 최상위 폴더에 만든 `tools` 폴더에 풉니다. `확인할 파일`이 그 위치에 없으면 폴더 이름을 맞춥니다.
+1. 다음을 받아서 소스의 최상위 폴더에 만든 `tools` 폴더에 풉니다. `확인할 파일`이 그 위치에 있도록 폴더를 만들거나 이름을 바꿉니다.
 
    | 받을 것 | 파일 이름 | 확인할 파일 |
    |---|---|---|
-   | [MinGW-w64](https://github.com/brechtsanders/winlibs_mingw/releases) | `x86_64-posix-seh`와 `msvcrt`가 있는 것 | `tools\mingw64\bin\gcc.exe` |
-   | [libmpv](https://github.com/shinchiro/mpv-winbuild-cmake/releases) | `mpv-dev-x86_64`로 시작하고 `-v3`가 없는 것 | `tools\mpv\libmpv-2.dll` |
-   | [ffmpeg](https://github.com/GyanD/codexffmpeg/releases) | `essentials_build`가 있는 것 | `tools\ffmpeg\bin\ffmpeg.exe` |
+   | [MinGW-w64](https://github.com/brechtsanders/winlibs_mingw/releases) | `winlibs-x86_64-posix-seh-gcc-*-mingw-w64msvcrt-*.7z` | `tools\mingw64\bin\gcc.exe` |
+   | [libmpv](https://github.com/shinchiro/mpv-winbuild-cmake/releases) | `mpv-dev-x86_64-<날짜>-*.7z` | `tools\mpv\libmpv-2.dll` |
+   | [ffmpeg](https://github.com/GyanD/codexffmpeg/releases) | `ffmpeg-*-full_build.7z` | `tools\ffmpeg\bin\ffmpeg.exe` |
 
 1. 빌드해서 설치합니다.
 

@@ -35,7 +35,7 @@ Steam으로 녹화한 영상에서 원하는 장면을 잘라 파일로 저장�
 ## 필요한 것
 
 - Windows 또는 Linux (64비트)
-- Rust 1.95 이상
+- Rust 1.96 이상
 - libmpv 0.35 이상
 - ffmpeg
 
