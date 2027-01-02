@@ -1127,7 +1127,8 @@ fn system_folder() -> Option<PathBuf> {
 fn default_name(recording: &Recording) -> FileName {
     let started = recording
         .started
-        .map(|time| time.format(" %Y-%m-%d %H-%M").to_string())
+        .as_ref()
+        .map(|time| time.strftime(" %Y-%m-%d %H-%M").to_string())
         .unwrap_or_default();
     FileName::new(&format!("{}{started}", recording.game))
 }

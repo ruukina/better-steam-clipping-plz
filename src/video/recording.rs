@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Local, NaiveDateTime};
+use jiff::ZonedDateTime;
+use jiff::civil::DateTime;
+use jiff::tz::TimeZone;
 
 use crate::translation::tr;
 
@@ -21,7 +23,8 @@ pub struct Recording {
     pub manifest: PathBuf,
     pub kind: Kind,
     pub game: String,
-    pub started: Option<DateTime<Local>>,
+    /// In the time zone of this computer.
+    pub started: Option<ZonedDateTime>,
     /// Length in seconds.
     pub duration: f64,
     /// Width and height of the video in pixels.
@@ -126,12 +129,13 @@ fn read(session: &Path, kind: Kind, games: &HashMap<String, String>) -> Option<R
 }
 
 /// Reads the app ID and the start time (UTC) from a folder name like `fg_2638890_20261228_071449`.
-fn parse_name(name: &str) -> Option<(&str, DateTime<Local>)> {
+fn parse_name(name: &str) -> Option<(&str, ZonedDateTime)> {
     let mut fields = name.split('_').skip(1);
     let app_id = fields.next()?;
     let stamp = format!("{}{}", fields.next()?, fields.next()?);
-    let started = NaiveDateTime::parse_from_str(&stamp, "%Y%m%d%H%M%S").ok()?;
-    Some((app_id, started.and_utc().with_timezone(&Local)))
+    let started = DateTime::strptime("%Y%m%d%H%M%S", &stamp).ok()?;
+    let started = started.to_zoned_datetime(TimeZone::UTC).ok()?;
+    Some((app_id, started.with_time_zone(TimeZone::system())))
 }
 
 /// Value of the first such attribute in `session.mpd`.
@@ -210,7 +214,7 @@ mod tests {
     fn folder_time_is_utc() {
         let (app_id, started) = parse_name("fg_2638890_20261228_071449").unwrap();
         assert_eq!(app_id, "2638890");
-        assert_eq!(started.to_utc().to_rfc3339(), "2026-12-28T07:14:49+00:00");
+        assert_eq!(started.timestamp().to_string(), "2026-12-28T07:14:49Z");
         assert_eq!(parse_name("something"), None);
     }
 

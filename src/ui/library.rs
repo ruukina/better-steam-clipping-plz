@@ -499,9 +499,9 @@ fn row(
         tooltip.popup = tooltip.popup.anchor(rect).align(egui::RectAlign::RIGHT);
         tooltip.show(|ui| ui.add(egui::Label::new(&recording.game).extend()));
     }
-    text.label(recording.started.map_or_else(
+    text.label(recording.started.as_ref().map_or_else(
         || tr().unknown_date.to_owned(),
-        |started| started.format("%Y-%m-%d %H:%M").to_string(),
+        |started| started.strftime("%Y-%m-%d %H:%M").to_string(),
     ));
     let mut details = format_length(recording.duration);
     details += "  ";
