@@ -43,14 +43,12 @@ const MIN_LIBRARY_WIDTH: f32 = 300.0;
 /// buttons is longer.
 const MIN_CONTROLS_WIDTH: f32 = 844.0;
 
-/// Space between the `Play Clip` border and the buttons inside it.
-const GROUP_MARGIN: egui::Vec2 = egui::vec2(8.0, 11.0);
-const BUTTON_HEIGHT: f32 = 26.0;
-/// The play and step buttons are as tall as the `Play Clip` border.
-const ROW_HEIGHT: f32 = BUTTON_HEIGHT + GROUP_MARGIN.y * 2.0;
+const ROW_HEIGHT: f32 = 48.0;
 const STEP_WIDTH: f32 = 40.0;
 /// Small enough to fit between the time and the bottom of the row.
 const DECODING_TEXT_SIZE: f32 = 11.0;
+/// The text below the icon of the button that plays a clip.
+const PLAY_CLIP_TEXT_SIZE: f32 = 12.0;
 
 const CLIP_ROW_HEIGHT: f32 = 24.0;
 
@@ -113,6 +111,8 @@ pub struct App {
     /// Whether the mouse is still on the play button after pressing it. The tooltip is hidden
     /// meanwhile.
     clicked_play: bool,
+    /// The same for the button that plays a clip.
+    clicked_play_clip: bool,
     /// The same for the screenshot button.
     clicked_screenshot: bool,
     confirm_delete: Confirm,
@@ -156,6 +156,8 @@ impl eframe::App for App {
             && let Some(editor) = self.editor()
         {
             editor.set_timeline(&timeline);
+            let end = editor.selected_clip().map(|clip| clip.end);
+            self.player.pause_at(end);
         }
         self.follow_playback();
         self.unmute_after_drag(ui.ctx());
@@ -266,6 +268,7 @@ impl App {
             held_step: None,
             clicked_step: None,
             clicked_play: false,
+            clicked_play_clip: false,
             clicked_screenshot: false,
             confirm_delete: Confirm::default(),
             revealed_clip: None,
@@ -589,8 +592,7 @@ impl App {
                 },
             );
         });
-        // Room for the lower half of `Play Clip`, which sits on the bottom line of the border.
-        ui.add_space(10.0);
+        ui.add_space(4.0);
     }
 
     fn track_bar(&mut self, ui: &mut egui::Ui, timeline: &Timeline) {
@@ -788,47 +790,42 @@ impl App {
         }
     }
 
-    /// The buttons that play the selected clip from its start or from the focused marker.
+    /// The button that plays the selected clip from its start.
     fn play_clip(&mut self, ui: &mut egui::Ui) {
-        let ready = self.player.timeline().is_some();
-        let target = self.editor().filter(|_| ready).and_then(|editor| {
-            let clip = editor.selected_clip()?;
-            Some((clip, editor.focused_frame()))
-        });
+        let timeline = self.player.timeline();
         let selected = self.editor().and_then(|editor| editor.selected());
-        let title = (tr().play_clip)(selected.map(|index| index + 1));
-        let clip = target.map(|(clip, _)| clip);
-        let here = target
-            .filter(|(clip, frame)| (clip.start..clip.end).contains(frame))
-            .map(|(_, frame)| frame);
-
-        ui.add_space(GROUP_MARGIN.x);
-        let from_start = ui.add_enabled(clip.is_some(), wide_button(tr().from_start));
-        let from_here = ui.add_enabled(here.is_some(), wide_button(tr().from_here));
-        ui.add_space(GROUP_MARGIN.x);
-        let group = from_start.rect.union(from_here.rect).expand2(GROUP_MARGIN);
-        paint_group(ui, group, &title, clip.is_some());
-
-        let restart = from_start.clicked() || self.shortcut(ui.ctx(), egui::Key::C);
-        let start = if restart {
-            clip.map(|clip| clip.start)
-        } else if from_here.clicked() || self.shortcut(ui.ctx(), egui::Key::V) {
-            here
-        } else {
-            None
-        };
-        let playing = self.player.playing();
-        if let (Some(clip), Some(start)) = (clip, start)
+        let number = selected.map(|index| index + 1);
+        let hint = (tr().play_clip)(number);
+        // Without a video, the whole row is already faded.
+        let enabled = selected.is_some() || !ui.is_enabled();
+        let button = ui
+            .add_enabled_ui(enabled, |ui| {
+                let sense = egui::Sense::click();
+                let button = transport_button(ui, Face::PlayClip, BUTTON_WIDTH, sense, &hint);
+                ui.painter().text(
+                    button.rect.center() + egui::vec2(0.0, 11.0),
+                    egui::Align2::CENTER_CENTER,
+                    (tr().clip_to_play)(number),
+                    egui::FontId::proportional(PLAY_CLIP_TEXT_SIZE),
+                    ui.style().interact(&button).text_color(),
+                );
+                button
+            })
+            .inner;
+        self.clicked_play_clip &= button.hovered();
+        self.clicked_play_clip |= button.is_pointer_button_down_on();
+        if (button.clicked() || self.shortcut(ui.ctx(), egui::Key::C))
+            && let Some(timeline) = timeline
             && let Some(editor) = self.editor()
+            && let Some(clip) = editor.selected_clip()
         {
-            // Playback is already at this position, so do not seek.
-            let already_here = !restart && playing && editor.focus() == Marker::Playhead;
-            editor.set_focus(Marker::Playhead);
-            if already_here {
-                self.player.play_on_until(clip.end);
-            } else {
-                self.player.play_range(start, clip.end);
-            }
+            editor.move_marker(Marker::Playhead, clip.start, &timeline);
+            self.player.pause();
+            self.show_focused(&timeline);
+            self.player.play();
+        }
+        if !self.clicked_play_clip {
+            button.on_hover_text(&hint).on_disabled_hover_text(&hint);
         }
     }
 
@@ -1009,25 +1006,6 @@ fn delete_button(
     confirm.button(&mut ui, tr().delete, size, true, true, shortcut)
 }
 
-/// The border around a group of buttons. The title is on the bottom line.
-fn paint_group(ui: &egui::Ui, rect: egui::Rect, title: &str, enabled: bool) {
-    let visuals = ui.visuals();
-    let fade = if enabled { 1.0 } else { 0.6 };
-    let stroke = egui::Stroke::new(1.0, egui::Color32::from_gray(90).gamma_multiply(fade));
-    let painter = ui.painter();
-    painter.rect_stroke(rect, 4.0, stroke, egui::StrokeKind::Inside);
-
-    let color = visuals.widgets.inactive.text_color().gamma_multiply(fade);
-    let text = painter.layout_no_wrap(title.to_owned(), egui::FontId::proportional(13.0), color);
-    let place = egui::Rect::from_center_size(
-        egui::pos2(rect.left() + 10.0 + text.size().x / 2.0, rect.bottom()),
-        text.size(),
-    );
-    // Erase the line behind the title.
-    painter.rect_filled(place.expand2(egui::vec2(4.0, 0.0)), 0.0, visuals.panel_fill);
-    painter.galley(place.min, text, color);
-}
-
 #[derive(Clone, Copy)]
 enum Direction {
     Back,
@@ -1039,6 +1017,8 @@ enum Direction {
 enum Face {
     Play,
     Pause,
+    /// `Play`, but smaller and higher to leave room for a text below.
+    PlayClip,
     /// A triangle and a bar.
     Frame(Direction),
     /// Two triangles.
@@ -1066,7 +1046,12 @@ fn transport_button(
     let enabled = ui.is_enabled();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, name));
     let color = ui.style().interact(&response).text_color();
-    paint_icon(ui.painter(), response.rect.center(), face, color);
+    let rise = match face {
+        Face::PlayClip => 8.0,
+        _ => 0.0,
+    };
+    let center = response.rect.center() - egui::vec2(0.0, rise);
+    paint_icon(ui.painter(), center, face, color);
     response
 }
 
@@ -1096,6 +1081,7 @@ fn paint_icon(painter: &egui::Painter, center: egui::Pos2, face: Face, color: eg
     };
     match face {
         Face::Play => triangle(1.5, egui::vec2(18.0, 22.0), Direction::Forward),
+        Face::PlayClip => triangle(1.0, egui::vec2(13.0, 16.0), Direction::Forward),
         Face::Pause => {
             for x in [-5.0, 5.0] {
                 bar(x, egui::vec2(6.0, 20.0));
@@ -1128,10 +1114,6 @@ fn paint_icon(painter: &egui::Painter, center: egui::Pos2, face: Face, color: eg
         }
         Face::Text(_) => {}
     }
-}
-
-fn wide_button(text: &str) -> egui::Button<'_> {
-    egui::Button::new(text).min_size(egui::vec2(BUTTON_WIDTH, BUTTON_HEIGHT))
 }
 
 /// Whether `key` was newly pressed. Repeats from holding it are not counted.

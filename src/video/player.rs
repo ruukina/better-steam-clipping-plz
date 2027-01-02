@@ -79,17 +79,14 @@ pub struct Player {
     /// The open video. It is dropped when the video is closed or another is opened, which ends the
     /// thread watching its files.
     opened: Option<Arc<()>>,
-    range: Option<Range>,
+    /// The frame to pause at when playback reaches it.
+    pause_at: Option<usize>,
+    /// `pause_at` if playback is before it. This is where mpv stops.
+    stop: Option<usize>,
+    /// Whether to start playing when the seek in progress has finished.
+    starting: bool,
     in_flight: Option<InFlight>,
     queued: Option<f64>,
-}
-
-/// State of playing a part of the video.
-struct Range {
-    /// The last frame to show.
-    end_frame: usize,
-    /// Whether the seek to the start has finished and playback has begun.
-    started: bool,
 }
 
 /// A time at which `frame` is shown and the next frame is not.
@@ -291,7 +288,9 @@ impl Player {
             unreadable: false,
             hidden: true,
             opened: None,
-            range: None,
+            pause_at: None,
+            stop: None,
+            starting: false,
             in_flight: None,
             queued: None,
         })
@@ -309,7 +308,9 @@ impl Player {
     fn reset(&mut self) {
         self.in_flight = None;
         self.queued = None;
-        self.range = None;
+        self.pause_at = None;
+        self.stop = None;
+        self.starting = false;
         self.timeline = None;
         self.unreadable = false;
         self.opened = None;
@@ -368,7 +369,6 @@ impl Player {
                 eprintln!("timeline: {error}");
                 self.unreadable = true;
                 self.timeline = None;
-                self.range = None;
                 self.in_flight = None;
                 self.queued = None;
                 self.pause();
@@ -380,7 +380,7 @@ impl Player {
         self.hidden =
             self.failed() || self.opened.is_none() || (self.hidden && self.view.restarts == 0);
         self.finish_seek();
-        self.advance_range();
+        self.pause_at_stop();
     }
 
     fn finish_seek(&mut self) {
@@ -402,37 +402,54 @@ impl Player {
         } else if keyframe && (self.view.position - target).abs() > 0.001 {
             // It stopped at another keyframe nearby.
             self.send_seek(target, false);
+        } else {
+            self.set_stop(target);
+            if self.starting {
+                self.play();
+            }
         }
     }
 
-    fn advance_range(&mut self) {
-        if self.seeking() {
-            return;
+    /// Pauses when playback has reached the frame to pause at, and shows that frame.
+    fn pause_at_stop(&mut self) {
+        if !self.seeking()
+            && self.view.at_end
+            && let (Some(stop), Some(timeline)) = (self.stop, &self.timeline)
+        {
+            let time = timeline.time(stop);
+            self.pause();
+            self.start_seek(time);
         }
-        let (Some(range), Some(timeline)) = (&mut self.range, &self.timeline) else {
+    }
+
+    /// Pauses when playback reaches `frame`. Playing on from there does not pause again.
+    pub fn pause_at(&mut self, frame: Option<usize>) {
+        if self.pause_at != frame {
+            self.pause_at = frame;
+            if !self.seeking() {
+                self.set_stop(self.view.position);
+            }
+        }
+    }
+
+    /// Tells mpv where to stop when playing from `position`.
+    fn set_stop(&mut self, position: f64) {
+        let Some(timeline) = &self.timeline else {
             return;
         };
-        if !range.started {
-            range.started = true;
-            let stop = Request::StopAt(Some(stop_time(timeline, range.end_frame)));
-            let _ = self.requests.send(stop);
-            let _ = self.requests.send(Request::Pause(false));
-        } else if self.view.at_end {
-            let end = timeline.time(range.end_frame);
-            let _ = self.requests.send(Request::Pause(true));
-            self.seek(end);
+        let position = timeline.nearest(position);
+        let stop = self.pause_at.filter(|frame| position < *frame);
+        if self.stop != stop {
+            self.stop = stop;
+            let time = stop.map(|frame| stop_time(timeline, frame));
+            let _ = self.requests.send(Request::StopAt(time));
         }
     }
 
     /// Seeks to the exact frame. If the previous seek has not finished, only the latest position is
     /// remembered.
-    ///
-    /// If a part was being played, the part is forgotten and playback continues.
     pub fn seek(&mut self, target: f64) {
-        if self.range.take().is_some_and(|range| range.started) {
-            let _ = self.requests.send(Request::StopAt(None));
-            self.start_seek(target);
-        } else if let Some(seek) = &self.in_flight {
+        if let Some(seek) = &self.in_flight {
             self.queued = (seek.target != target).then_some(target);
         } else if (self.view.position - target).abs() > 0.001 {
             self.start_seek(target);
@@ -449,6 +466,13 @@ impl Player {
 
     fn send_seek(&mut self, target: f64, keyframe: bool) {
         self.queued = None;
+        // Otherwise mpv would stop right after the seek.
+        if let (Some(stop), Some(timeline)) = (self.stop, &self.timeline)
+            && timeline.nearest(target) >= stop
+        {
+            self.stop = None;
+            let _ = self.requests.send(Request::StopAt(None));
+        }
         self.in_flight = Some(InFlight {
             target,
             keyframe,
@@ -467,42 +491,22 @@ impl Player {
         self.in_flight.is_some()
     }
 
+    /// Starts playing, after the seek in progress if there is one. Starting earlier could play past
+    /// the frame to pause at.
     pub fn play(&mut self) {
-        let _ = self.requests.send(Request::Pause(false));
+        self.starting = self.seeking();
+        if !self.starting {
+            let _ = self.requests.send(Request::Pause(false));
+        }
     }
 
     pub fn pause(&mut self) {
+        self.starting = false;
         let _ = self.requests.send(Request::Pause(true));
     }
 
     pub fn mute(&mut self, muted: bool) {
         let _ = self.requests.send(Request::Mute(muted));
-    }
-
-    /// Plays from `start` to `end`, including both frames, and stops at `end`.
-    pub fn play_range(&mut self, start: usize, end: usize) {
-        let Some(timeline) = self.timeline.clone() else {
-            return;
-        };
-        self.pause();
-        self.seek(timeline.time(start));
-        self.range = Some(Range {
-            end_frame: end,
-            started: false,
-        });
-    }
-
-    /// Continues playing without a break and stops at `end`. Only used during playback.
-    pub fn play_on_until(&mut self, end: usize) {
-        let Some(timeline) = &self.timeline else {
-            return;
-        };
-        let stop = Request::StopAt(Some(stop_time(timeline, end)));
-        let _ = self.requests.send(stop);
-        self.range = Some(Range {
-            end_frame: end,
-            started: true,
-        });
     }
 
     /// Only has a value once the video is ready to play and edit.
@@ -527,7 +531,7 @@ impl Player {
     }
 
     pub fn playing(&self) -> bool {
-        self.view.loaded && !self.view.paused && !self.view.at_end
+        self.starting || (self.view.loaded && !self.view.paused && !self.view.at_end)
     }
 
     /// Whether the open video is decoded on the GPU. `None` if this is not known yet.

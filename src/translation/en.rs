@@ -62,11 +62,13 @@ pub const TEXT: Text = Text {
     screenshot: "Screenshot (D)",
     screenshot_failed: |error| format!("Cannot save the screenshot: {error}"),
     play_clip: |number| match number {
-        Some(number) => format!("Play Clip {number}"),
-        None => "Play Clip".to_owned(),
+        Some(number) => format!("Play Clip {number} (C)"),
+        None => "Play Clip (C)".to_owned(),
     },
-    from_start: "From Start (C)",
-    from_here: "From Here (V)",
+    clip_to_play: |number| match number {
+        Some(number) => format!("Clip {number} (C)"),
+        None => "Clip (C)".to_owned(),
+    },
     gpu_decoding: "GPU decoding",
     cpu_decoding: "CPU decoding",
 

@@ -172,8 +172,8 @@ pub struct Text {
     pub screenshot_failed: fn(&str) -> String,
     /// Takes the number of the selected clip.
     pub play_clip: fn(Option<usize>) -> String,
-    pub from_start: &'static str,
-    pub from_here: &'static str,
+    /// Shown on the button, below a play icon.
+    pub clip_to_play: fn(Option<usize>) -> String,
     pub gpu_decoding: &'static str,
     pub cpu_decoding: &'static str,
 

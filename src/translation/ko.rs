@@ -57,11 +57,13 @@ pub const TEXT: Text = Text {
     screenshot: "스크린샷 (D)",
     screenshot_failed: |error| format!("스크린샷을 저장할 수 없습니다: {error}"),
     play_clip: |number| match number {
-        Some(number) => format!("클립 {number} 재생"),
-        None => "클립 재생".to_owned(),
+        Some(number) => format!("클립 {number} 재생 (C)"),
+        None => "클립 재생 (C)".to_owned(),
     },
-    from_start: "처음부터 (C)",
-    from_here: "여기부터 (V)",
+    clip_to_play: |number| match number {
+        Some(number) => format!("클립 {number} (C)"),
+        None => "클립 (C)".to_owned(),
+    },
     gpu_decoding: "GPU 디코딩",
     cpu_decoding: "CPU 디코딩",
 

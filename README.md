@@ -78,7 +78,8 @@ See the [build guide](docs/BUILD.md) for details.
    - A start marker (green) and an end marker (red) appear, 30 seconds apart and centered on the current position.
 1. Drag the green and red markers on the bar to set the range you want.
    - You can move the last marker you selected one frame at a time with the step buttons or the arrow keys.
-1. Check the clip with `From Start` and `From Here` under `Play Clip`. `From Here` plays from the position you are looking at.
+1. Check the clip from its start with the clip play button (C).
+   - Playback pauses when it reaches the end of the selected clip. Play again to continue.
 1. Press `Save Clips`, then choose the name, folder, formats and clips to save.
 
 ### Save a screenshot
@@ -97,8 +98,7 @@ The screenshot is saved right away as a PNG file in the folder where clips are s
 | A | Make a clip (`Add Clip`) |
 | S | Open the save window (`Save Clips`) |
 | D | Save the frame being shown as a screenshot (while paused) |
-| C | Play the clip from its start (`From Start`) |
-| V | Play the clip from the current position (`From Here`) |
+| C | Play the clip from its start |
 | Delete | Delete the selected clip (press twice to confirm) |
 | ←, → | Move by one frame |
 | Shift + ←, → | Move by one second |
