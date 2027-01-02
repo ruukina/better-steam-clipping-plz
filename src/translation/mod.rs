@@ -152,7 +152,8 @@ pub struct Text {
 
     // Video
     pub select_video: &'static str,
-    /// Shown on separate lines.
+    /// Shown on separate lines. Does not guess the reason. The files may have been deleted, or the
+    /// drive may be disconnected.
     pub cannot_play: &'static [&'static str],
     pub user_marker: &'static str,
     pub achievement: &'static str,

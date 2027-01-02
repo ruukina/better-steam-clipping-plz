@@ -1,4 +1,7 @@
 //! The times of all frames in a video.
+//!
+//! They are read from the segment files. The time between frames varies in videos of Steam, and the
+//! lengths from `session.mpd` and mpv do not match the last frame.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};

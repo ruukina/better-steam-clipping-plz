@@ -18,7 +18,8 @@ pub struct Account {
     pub last_used: u64,
     /// The Steam folder this account belongs to.
     pub steam: PathBuf,
-    /// Folders that may have videos. The folder set now comes first.
+    /// Folders that may have videos. The folder set now comes first. Older videos can still be in the
+    /// default folder.
     pub recording_dirs: Vec<PathBuf>,
     /// The folder Steam exports videos to.
     pub export_dir: Option<PathBuf>,

@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use crate::steam::vdf;
 
 /// "Mouse Only", made for the Steam Deck. It uses only inputs that other controllers also have.
+///
+/// The templates with WASD would press A and S, which are shortcuts of this app.
 const TEMPLATE: &str = "controller_neptune_mouse.vdf";
 /// The Steam Deck file is also used for the Steam Controller.
 const TYPES: [&str; 7] = [

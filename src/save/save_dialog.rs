@@ -273,6 +273,7 @@ impl Settings {
     ) -> Option<Output> {
         let rate = self.frame_rate(source);
         // An MP4 that does not need fewer frames for the chosen FPS keeps all frames of the video.
+        // The time between frames varies, so a fixed rate would drop some and repeat others.
         let keep_frames = self.format == Format::Mp4
             && source
                 .frame_rate

@@ -59,7 +59,8 @@ unpack libdisplay-info
 meson_install
 
 unpack mpv
-# Hides the names of the libraries inside, which could get mixed up with another ffmpeg.
+# Hides the names of the libraries inside, which could get mixed up with another ffmpeg. With
+# b_lundef, a missing function fails the build. Otherwise the app would crash during playback.
 meson_install --default-library=shared -Dprefer_static=true -Dauto_features=disabled \
     -Db_lundef=true -Dcplayer=false -Dlibmpv=true -Dbuild-date=false \
     -Dgl=enabled -Dplain-gl=enabled -Degl=enabled \

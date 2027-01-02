@@ -40,6 +40,8 @@ fn main() -> eframe::Result {
         // On Wayland, the icon comes from the `.desktop` file with this name.
         .with_app_id(env!("CARGO_PKG_NAME"))
         .with_icon(eframe::icon_data::from_png_bytes(ICON).expect("app icon"))
+        // The app draws the title bar itself. In the Gaming Mode of SteamOS nothing else does, and
+        // the window could not be closed.
         .with_decorations(false)
         .with_fullscreen(big_picture)
         .with_min_inner_size([1150.0, 618.0 + title_bar::HEIGHT]);
@@ -52,6 +54,7 @@ fn main() -> eframe::Result {
         viewport = viewport.with_inner_size([16000.0, 16000.0]);
     }
     let options = eframe::NativeOptions {
+        // libmpv2 can only draw with OpenGL, so the video cannot be shown with wgpu.
         renderer: eframe::Renderer::Glow,
         viewport,
         ..Default::default()

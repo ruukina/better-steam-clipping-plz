@@ -33,6 +33,8 @@ pub fn pick_folder(
     title: Option<&str>,
     start: Option<&Path>,
 ) -> Receiver<Option<PathBuf>> {
+    // GNOME also shows files here. Hiding them with a filter would show folders that only have files
+    // as empty.
     let mut dialog = rfd::FileDialog::new();
     if cfg!(windows) {
         // Otherwise it opens in a corner of the screen away from the app, and can hide behind it.

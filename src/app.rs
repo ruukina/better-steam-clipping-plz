@@ -439,6 +439,8 @@ impl App {
     }
 
     /// The buttons to save and add clips. Always at the bottom, whatever the size of the clip list.
+    ///
+    /// Kept away from the button that plays a clip, so that one is not pressed for the other.
     fn clip_buttons(&mut self, ui: &mut egui::Ui) {
         let timeline = self.player.timeline();
         let editor = self.editor().filter(|_| timeline.is_some());

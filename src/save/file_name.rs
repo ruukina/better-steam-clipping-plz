@@ -37,6 +37,8 @@ impl FileName {
 }
 
 /// What follows the chosen name in the file name of clip `number` out of `count`.
+///
+/// The name ends with a time, and after a space the number would look like a part of it.
 pub fn ending(number: usize, count: usize, extension: &str) -> String {
     if count == 1 {
         format!(".{extension}")
