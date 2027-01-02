@@ -13,6 +13,7 @@ use crate::registration::Registration;
 use crate::save::export::Span;
 use crate::save::save_dialog::{ClipRow, SaveDialog, Tools};
 use crate::save::screenshot::{self, Screenshot};
+use crate::steam;
 use crate::translation::{self, tr};
 use crate::ui::about::About;
 use crate::ui::confirm::Confirm;
@@ -26,7 +27,6 @@ use crate::video::editor::{CannotAdd, Clip, Editor, MAX_CLIPS, Marker};
 use crate::video::player::Player;
 use crate::video::recording::Recording;
 use crate::video::timeline::Timeline;
-use crate::{settings, steam};
 
 /// Width of the video area at the start, if the screen is large enough.
 const VIDEO_WIDTH: f32 = 1472.0;
@@ -246,11 +246,9 @@ impl eframe::App for App {
 }
 
 impl App {
-    /// `language` is the code of the language chosen by the user.
     /// With `big_picture`, the window is open in full screen.
     pub fn new(
         cc: &eframe::CreationContext<'_>,
-        language: Option<String>,
         big_picture: bool,
     ) -> Result<Self, Box<dyn Error + Send + Sync>> {
         cc.egui_ctx.set_theme(egui::Theme::Dark);
@@ -279,7 +277,7 @@ impl App {
             about: About::default(),
             notice: Notice::default(),
             folder_dialog: None,
-            language,
+            language: None,
             controls_width: 0.0,
             layout_passes: (!big_picture).then_some(0),
             big_picture,
@@ -389,13 +387,10 @@ impl App {
         }
     }
 
-    /// Changes the language and remembers it. `None` follows Steam.
+    /// Changes the language until the app is closed. `None` follows Steam.
     fn set_language(&mut self, code: Option<&str>, ctx: &egui::Context) {
         self.language = code.map(str::to_owned);
         translation::set_language(code, steam::language().as_deref());
-        if let Err(message) = settings::set_language(code) {
-            self.notice.set(message);
-        }
         // The list and the markers contain texts of the previous language.
         self.library.reload(ctx);
         if let Some(manifest) = &self.current {

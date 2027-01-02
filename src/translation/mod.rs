@@ -267,6 +267,7 @@ pub struct Text {
     pub menu_failed: fn(&str) -> String,
     #[cfg_attr(windows, expect(dead_code))]
     pub menu_cannot_use_path: &'static str,
+    #[cfg_attr(windows, expect(dead_code))]
     pub home_not_found: &'static str,
 
     // Steam library

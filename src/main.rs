@@ -7,7 +7,6 @@ mod app;
 mod cli;
 mod registration;
 mod save;
-mod settings;
 mod steam;
 mod translation;
 mod ui;
@@ -25,8 +24,7 @@ const ICON: &[u8] = include_bytes!("../assets/icon/256.png");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn main() -> eframe::Result {
-    let language = settings::language();
-    translation::set_language(language.as_deref(), steam::language().as_deref());
+    translation::set_language(None, steam::language().as_deref());
     #[cfg(not(windows))]
     {
         let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -62,7 +60,7 @@ fn main() -> eframe::Result {
     eframe::run_native(
         NAME,
         options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc, language, big_picture)?))),
+        Box::new(|cc| Ok(Box::new(app::App::new(cc, big_picture)?))),
     )
 }
 
