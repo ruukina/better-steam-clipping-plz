@@ -8,6 +8,13 @@ use crate::{ICON, NAME};
 
 const TAGLINE: &str = "Please improve the Steam recording editor. Until then...";
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
+/// The tag or branch whose README describes this version. Versions in development, such as
+/// `0.1.1-dev`, have no tag.
+const REVISION: &str = if env!("CARGO_PKG_VERSION_PRE").is_empty() {
+    concat!("v", env!("CARGO_PKG_VERSION"))
+} else {
+    "next"
+};
 const BUILT_WITH: &str = "mpv, FFmpeg, egui";
 const ICON_SIZE: f32 = 96.0;
 const WIDTH: f32 = 430.0;
@@ -52,7 +59,7 @@ impl About {
                 .show(ui, |ui| {
                     ui.weak("GitHub");
                     let address = REPOSITORY.trim_start_matches("https://");
-                    let readme = format!("{REPOSITORY}/blob/main/{}", tr().readme);
+                    let readme = format!("{REPOSITORY}/blob/{REVISION}/{}", tr().readme);
                     ui.hyperlink_to(address, readme);
                     ui.end_row();
                     ui.weak(tr().license);
